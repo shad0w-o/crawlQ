@@ -10,8 +10,8 @@ import (
 	"strings"
 	"time"
 
-	"crawler/internal/crawl"
 	"crawler/internal/config"
+	"crawler/internal/crawl"
 	"crawler/internal/storage"
 
 	"github.com/go-chi/chi/v5"
@@ -46,8 +46,9 @@ func main() {
 	r.Use(middleware.Recoverer)
 	r.Use(cors(cfg))
 
-
 	r.Route("/api", func(api chi.Router) {
+		api.Use(requireToken(cfg.APIToken))
+
 		api.Get("/crawls", func(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"jobs": service.List()})
 		})
@@ -76,7 +77,7 @@ func main() {
 		api.Get("/crawls/{id}", func(w http.ResponseWriter, r *http.Request) {
 			job, ok := service.Get(chi.URLParam(r, "id"))
 			if !ok {
-				w.Header().Set("Content-Type" , "text/plain")
+				w.Header().Set("Content-Type", "text/plain")
 				w.WriteHeader(http.StatusNotFound)
 				w.Write([]byte("404 crawl job not found"))
 				return
@@ -84,9 +85,28 @@ func main() {
 			writeJSON(w, http.StatusOK, job)
 		})
 
+		// Pages a job produced, for the server to pull in batches: ?after=<last id>&limit=50
+		api.Get("/crawls/{id}/documents", func(w http.ResponseWriter, r *http.Request) {
+			after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+			limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+			if limit <= 0 || limit > 200 {
+				limit = 50
+			}
+			docs, err := store.JobDocuments(r.Context(), chi.URLParam(r, "id"), after, limit)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			nextAfter := after
+			if len(docs) > 0 {
+				nextAfter = docs[len(docs)-1].ID
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"documents": docs, "nextAfter": nextAfter})
+		})
+
 		api.Post("/crawls/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 			if !service.Cancel(chi.URLParam(r, "id")) {
-				w.Header().Set("Content-Type" , "text/plain")
+				w.Header().Set("Content-Type", "text/plain")
 				w.WriteHeader(http.StatusNotFound)
 				w.Write([]byte("404 crawl job not found"))
 				return
@@ -136,15 +156,8 @@ func main() {
 
 	r.Get("/", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html>
-			<html>
-				<head><meta charset="utf-8"><title>CrawlQ API</title></head>
-				<body>
-					<h1>CrawlQ API</h1>
-					<p>Use <code>POST /api/crawls</code> to start a crawl and <code>GET /api/crawls</code> to list jobs. Debug routes live under <code>/debug/</code>.</p>
-				</body>
-			</html>`
-		))
+		html := "<!doctype html><html><head><meta charset=\"utf-8\"><title>CrawlQ API</title></head><body><h1>CrawlQ API</h1><p>Use <code>POST /api/crawls</code> to start a crawl and <code>GET /api/crawls</code> to list jobs. Debug routes live under <code>/debug/</code>.</p></body></html>"
+		_, _ = w.Write([]byte(html))
 	})
 
 	addr := ":" + cfg.APIPort
@@ -212,6 +225,19 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
+// requireToken guards the internal API with a shared secret. Empty token disables the check (local dev).
+func requireToken(token string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if token != "" && r.Method != http.MethodOptions && r.Header.Get("Authorization") != "Bearer "+token {
+				http.Error(w, "unauthorized", http.StatusUnauthorized)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 func cors(cfg config.Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +247,7 @@ func cors(cfg config.Config) func(http.Handler) http.Handler {
 				// Default to no-open CORS for deployed use; set CORS_ALLOWED_ORIGINS for local testing.
 				w.Header().Set("Access-Control-Allow-Origin", "null")
 			}
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
 			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
 			if r.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)

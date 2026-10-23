@@ -57,9 +57,11 @@ func HashContent(content string) string {
 	return hex.EncodeToString(h[:])
 }
 
-func (s *Store) SavePage(ctx context.Context, p Page) error {
+// SavePage upserts a page by normalized URL and returns its id.
+func (s *Store) SavePage(ctx context.Context, p Page) (int, error) {
 	p.ContentHash = HashContent(p.Content)
-	_, err := s.pool.Exec(ctx, `
+	var id int
+	err := s.pool.QueryRow(ctx, `
 		INSERT INTO pages (url, normalized_url, title, content, content_hash, status_code, error_text, fetched_at)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,NOW())
 		ON CONFLICT (normalized_url) DO UPDATE SET
@@ -70,8 +72,54 @@ func (s *Store) SavePage(ctx context.Context, p Page) error {
 			status_code = EXCLUDED.status_code,
 			error_text = EXCLUDED.error_text,
 			fetched_at = NOW()
-	`, p.URL, p.NormalizedURL, p.Title, p.Content, p.ContentHash, p.StatusCode, p.ErrorText)
+		RETURNING id
+	`, p.URL, p.NormalizedURL, p.Title, p.Content, p.ContentHash, p.StatusCode, p.ErrorText).Scan(&id)
+	return id, err
+}
+
+// AddJobPage records that a crawl job produced a page, so the server can pull a job's documents.
+func (s *Store) AddJobPage(ctx context.Context, jobID string, pageID, depth int) error {
+	_, err := s.pool.Exec(ctx, `
+		INSERT INTO crawl_pages (job_id, page_id, depth) VALUES ($1,$2,$3)
+		ON CONFLICT (job_id, page_id) DO NOTHING
+	`, jobID, pageID, depth)
 	return err
+}
+
+type JobDocument struct {
+	ID          int64     `json:"id"`
+	URL         string    `json:"url"`
+	Title       string    `json:"title"`
+	Content     string    `json:"content"`
+	ContentHash string    `json:"contentHash"`
+	Depth       int       `json:"depth"`
+	FetchedAt   time.Time `json:"fetchedAt"`
+}
+
+// JobDocuments returns a job's pages with crawl_pages.id > after, ordered by that id (keyset pagination).
+func (s *Store) JobDocuments(ctx context.Context, jobID string, after int64, limit int) ([]JobDocument, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT cp.id, p.url, coalesce(p.title,''), coalesce(p.content,''), coalesce(p.content_hash,''), cp.depth, p.fetched_at
+		FROM crawl_pages cp
+		JOIN pages p ON p.id = cp.page_id
+		WHERE cp.job_id = $1 AND cp.id > $2
+		ORDER BY cp.id
+		LIMIT $3
+	`, jobID, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	docs := []JobDocument{}
+	for rows.Next() {
+		var d JobDocument
+		if err := rows.Scan(&d.ID, &d.URL, &d.Title, &d.Content, &d.ContentHash, &d.Depth, &d.FetchedAt); err != nil {
+			return nil, err
+		}
+		docs = append(docs, d)
+	}
+	return docs, rows.Err()
 }
 
 func (s *Store) IsVisited(ctx context.Context, normalizedURL string) (bool, error) {

@@ -70,6 +70,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 		opts.UserAgent = "CrawlQ/1.0"
 	}
 
+	parentCtx := ctx
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -116,6 +117,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 	})
 
 	var started atomic.Int64
+	var limitReached atomic.Bool
 	var workers sync.WaitGroup
 
 	claimPage := func() bool {
@@ -147,10 +149,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 				})
 
 				if !claimPage() {
-					mutate(func(p *Progress) {
-						p.LastError = "crawl page limit reached"
-						p.Status = StatusCanceled
-					})
+					limitReached.Store(true)
 					cancel()
 					queue.done()
 					return
@@ -176,7 +175,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 							p.LastError = result.Error.Error()
 						})
 						if store != nil {
-							_ = store.SavePage(ctx, storage.Page{
+							_, _ = store.SavePage(ctx, storage.Page{
 								URL:           item.URL,
 								NormalizedURL: parser.NormalizeURL(item.URL),
 								StatusCode:    result.StatusCode,
@@ -193,7 +192,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 							p.LastError = message
 						})
 						if store != nil {
-							_ = store.SavePage(ctx, storage.Page{
+							_, _ = store.SavePage(ctx, storage.Page{
 								URL:           item.URL,
 								NormalizedURL: parser.NormalizeURL(item.URL),
 								StatusCode:    result.StatusCode,
@@ -210,7 +209,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 							p.LastError = err.Error()
 						})
 						if store != nil {
-							_ = store.SavePage(ctx, storage.Page{
+							_, _ = store.SavePage(ctx, storage.Page{
 								URL:           item.URL,
 								NormalizedURL: parser.NormalizeURL(item.URL),
 								StatusCode:    result.StatusCode,
@@ -233,11 +232,16 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 							Content:       parsed.Content,
 							StatusCode:    result.StatusCode,
 						}
-						if err := store.SavePage(ctx, page); err != nil {
+						pageID, err := store.SavePage(ctx, page)
+						if err != nil {
 							mutate(func(p *Progress) {
 								p.Failed++
 								p.LastError = err.Error()
 							})
+						} else if opts.JobID != "" && page.Content != "" {
+							if err := store.AddJobPage(ctx, opts.JobID, pageID, item.Depth); err != nil {
+								mutate(func(p *Progress) { p.LastError = err.Error() })
+							}
 						}
 						for _, link := range parsed.Links {
 							_ = store.SaveLink(ctx, parser.NormalizeURL(item.URL), link)
@@ -308,6 +312,12 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 	final := snapshotProgress(&progressMu, &progress)
 	final.CompletedAt = time.Now()
 	final.UpdatedAt = time.Now()
+	// Hitting maxPages cancels the internal context, but it's a normal finish.
+	if limitReached.Load() && parentCtx.Err() == nil {
+		final.Status = StatusCompleted
+		final.LastError = ""
+		return final, nil
+	}
 	if ctx.Err() != nil {
 		final.Status = StatusCanceled
 		if final.LastError == "" {

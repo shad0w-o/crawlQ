@@ -14,6 +14,7 @@ type Config struct {
 	DelayMs     int
 	APIPort     string
 	AllowedOrigins string
+	APIToken       string
 }
 
 func Load() Config {
@@ -26,6 +27,7 @@ func Load() Config {
 		DelayMs:     envInt("CRAWLER_DELAY_MS", 500),
 		APIPort:     envOr("API_PORT", "8080"),
 		AllowedOrigins: envOr("CORS_ALLOWED_ORIGINS", ""),
+		APIToken:       envOr("CRAWLER_API_TOKEN", ""),
 	}
 }
 

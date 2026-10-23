@@ -7,6 +7,8 @@ import (
 	"errors"
 	"sync"
 	"time"
+
+	"crawler/internal/storage"
 )
 
 type Job struct {
