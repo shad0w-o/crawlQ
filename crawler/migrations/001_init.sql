@@ -1,35 +1,32 @@
--- Initial schema for crawler
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-
+-- links are kept so a 304 page can still be followed during a recursive crawl.
 CREATE TABLE IF NOT EXISTS pages (
     id SERIAL PRIMARY KEY,
-    url TEXT UNIQUE NOT NULL,
-    normalized_url TEXT UNIQUE NOT NULL,
-    title TEXT,
-    content TEXT,
-    content_hash TEXT,
-    status_code INT,
-    error_text TEXT,
-    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    -- Full text search vector, auto-generated
-    content_tsv tsvector GENERATED ALWAYS AS (
-        to_tsvector('english', coalesce(title,'') || ' ' || coalesce(content,''))
-    ) STORED
+    url TEXT NOT NULL UNIQUE,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    links TEXT[] NOT NULL DEFAULT '{}',
+    etag TEXT,
+    last_modified TEXT,
+    fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
-CREATE INDEX IF NOT EXISTS idx_pages_tsv ON pages USING GIN(content_tsv);
-CREATE INDEX IF NOT EXISTS idx_pages_url ON pages(url);
-CREATE INDEX IF NOT EXISTS idx_pages_hash ON pages(content_hash);
-CREATE INDEX IF NOT EXISTS idx_pages_fetched_at ON pages(fetched_at);
-
--- Trigram index for fallback LIKE / similarity search
-CREATE INDEX IF NOT EXISTS idx_pages_title_trgm ON pages USING GIN(title gin_trgm_ops);
-
-CREATE TABLE IF NOT EXISTS links (
-    from_url TEXT NOT NULL,
-    to_url TEXT NOT NULL,
-    discovered_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    PRIMARY KEY (from_url, to_url)
+CREATE TABLE IF NOT EXISTS crawl_pages (
+    id BIGSERIAL PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    page_id INT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    depth INT NOT NULL,
+    UNIQUE (job_id, page_id)
 );
 
+CREATE INDEX IF NOT EXISTS idx_crawl_pages_job ON crawl_pages(job_id, id);
+
+CREATE TABLE IF NOT EXISTS crawl_failures (
+    id BIGSERIAL PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    url TEXT NOT NULL,
+    status_code INT, -- null when the request itself failed (timeout, DNS, robots.txt)
+    error TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_crawl_failures_job ON crawl_failures(job_id, id);
