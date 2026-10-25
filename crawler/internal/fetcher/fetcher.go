@@ -35,7 +35,7 @@ func New(userAgent string, delay time.Duration) *Fetcher {
 	return &Fetcher{
 		client: &http.Client{
 			Timeout: 15 * time.Second,
-			Transport: &http.Transport{	
+			Transport: &http.Transport{
 				MaxIdleConns:        20,
 				MaxIdleConnsPerHost: 5,
 			},
@@ -98,7 +98,9 @@ func (f *Fetcher) isAllowed(ctx context.Context, rawURL string) bool {
 	return robots.TestAgent(u.Path, f.userAgent)
 }
 
-func (f *Fetcher) Fetch(ctx context.Context, rawURL string) Result {
+// Fetch GETs a page. If etag or lastModified are set (from a previous fetch), the request is
+// conditional and an unchanged page comes back as 304 with no body.
+func (f *Fetcher) Fetch(ctx context.Context, rawURL, etag, lastModified string) Result {
 	if !f.isAllowed(ctx, rawURL) {
 		return Result{URL: rawURL, Error: fmt.Errorf("blocked by robots.txt")}
 	}
@@ -120,12 +122,22 @@ func (f *Fetcher) Fetch(ctx context.Context, rawURL string) Result {
 	req.Header.Set("User-Agent", f.userAgent)
 	req.Header.Set("Accept", "text/html,application/xhtml+xml")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	if etag != "" {
+		req.Header.Set("If-None-Match", etag)
+	}
+	if lastModified != "" {
+		req.Header.Set("If-Modified-Since", lastModified)
+	}
 
 	resp, err := f.client.Do(req)
 	if err != nil {
 		return Result{URL: rawURL, Error: err}
 	}
 	defer resp.Body.Close()
+
+	if resp.StatusCode == http.StatusNotModified {
+		return Result{URL: rawURL, StatusCode: resp.StatusCode, Headers: resp.Header}
+	}
 
 	// only process HTML
 	ct := resp.Header.Get("Content-Type")
