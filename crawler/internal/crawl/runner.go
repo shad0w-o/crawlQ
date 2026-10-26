@@ -1,9 +1,7 @@
 package crawl
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,9 +31,6 @@ type Options struct {
 	Concurrency int
 	Delay       time.Duration
 	UserAgent   string
-	// CallbackURL, if set, will receive POSTs for each saved page as JSON.
-	CallbackURL string
-	// JobID is an optional identifier propagated from the service when running as a job.
 	JobID string
 }
 
@@ -116,21 +111,38 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 		p.Status = StatusCrawling
 	})
 
-	var started atomic.Int64
 	var limitReached atomic.Bool
 	var workers sync.WaitGroup
 
-	claimPage := func() bool {
-		for {
-			current := started.Load()
-			if current >= int64(opts.MaxPages) {
+	var budgetMu sync.Mutex
+	budgetCond := sync.NewCond(&budgetMu)
+	succeeded, inFlight := 0, 0
+	claim := func() bool {
+		budgetMu.Lock()
+		defer budgetMu.Unlock()
+		for succeeded+inFlight >= opts.MaxPages {
+			if inFlight == 0 || ctx.Err() != nil {
 				return false
 			}
-			if started.CompareAndSwap(current, current+1) {
-				return true
-			}
+			budgetCond.Wait()
 		}
+		inFlight++
+		return true
 	}
+	release := func(ok bool) {
+		budgetMu.Lock()
+		inFlight--
+		if ok {
+			succeeded++
+		}
+		budgetMu.Unlock()
+		budgetCond.Broadcast()
+	}
+
+	go func() {
+		<-ctx.Done()
+		budgetCond.Broadcast()
+	}()
 
 	for i := 0; i < opts.Concurrency; i++ {
 		workers.Add(1)
@@ -148,15 +160,18 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 					p.Queued = queue.pendingCount()
 				})
 
-				if !claimPage() {
-					limitReached.Store(true)
-					cancel()
+				if !claim() {
+					if ctx.Err() == nil {
+						limitReached.Store(true)
+					}
 					queue.done()
 					return
 				}
 
 				func() {
 					defer queue.done()
+					ok := false
+					defer func() { release(ok) }()
 
 					select {
 					case <-ctx.Done():
@@ -168,131 +183,84 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 					default:
 					}
 
-					result := fetcherClient.Fetch(ctx, item.URL)
-					if result.Error != nil {
-						mutate(func(p *Progress) {
-							p.Failed++
-							p.LastError = result.Error.Error()
-						})
-						if store != nil {
-							_, _ = store.SavePage(ctx, storage.Page{
-								URL:           item.URL,
-								NormalizedURL: parser.NormalizeURL(item.URL),
-								StatusCode:    result.StatusCode,
-								ErrorText:     result.Error.Error(),
-							})
+					fail := func(statusCode int, message string) {
+						if ctx.Err() != nil {
+							return
 						}
-						return
-					}
-
-					if result.StatusCode != http.StatusOK {
-						message := fmt.Sprintf("http status %d", result.StatusCode)
 						mutate(func(p *Progress) {
 							p.Failed++
 							p.LastError = message
 						})
-						if store != nil {
-							_, _ = store.SavePage(ctx, storage.Page{
-								URL:           item.URL,
-								NormalizedURL: parser.NormalizeURL(item.URL),
-								StatusCode:    result.StatusCode,
-								ErrorText:     message,
-							})
+						if store != nil && opts.JobID != "" {
+							_ = store.AddFailure(ctx, opts.JobID, item.URL, statusCode, message)
 						}
+					}
+					addToJob := func(pageID int) {
+						if opts.JobID == "" {
+							return
+						}
+						if err := store.AddJobPage(ctx, opts.JobID, pageID, item.Depth); err != nil {
+							mutate(func(p *Progress) { p.LastError = err.Error() })
+						}
+					}
+
+					var known *storage.KnownPage
+					if store != nil {
+						known, _ = store.GetKnownPage(ctx, item.URL)
+					}
+					etag, lastModified := "", ""
+					if known != nil {
+						etag, lastModified = known.ETag, known.LastModified
+					}
+
+					result := fetcherClient.Fetch(ctx, item.URL, etag, lastModified)
+					if result.Error != nil {
+						fail(result.StatusCode, result.Error.Error())
 						return
 					}
 
-					parsed, err := parser.Parse(item.URL, result.Body)
-					if err != nil {
-						mutate(func(p *Progress) {
-							p.Failed++
-							p.LastError = err.Error()
-						})
-						if store != nil {
-							_, _ = store.SavePage(ctx, storage.Page{
-								URL:           item.URL,
-								NormalizedURL: parser.NormalizeURL(item.URL),
-								StatusCode:    result.StatusCode,
-								ErrorText:     err.Error(),
-							})
+					var links []string
+					switch {
+					case result.StatusCode == http.StatusNotModified && known != nil:
+						// unchanged since last crawl: keep the stored text and reuse its links
+						links = known.Links
+						if err := store.TouchPage(ctx, known.ID); err != nil {
+							fail(0, err.Error())
+							return
 						}
+						addToJob(known.ID)
+
+					case result.StatusCode == http.StatusOK:
+						parsed, err := parser.Parse(item.URL, result.Body)
+						if err != nil {
+							fail(result.StatusCode, err.Error())
+							return
+						}
+						links = parsed.Links
+						// pages without any text are followed but not stored
+						if store != nil && parsed.Content != "" {
+							pageID, err := store.SavePage(ctx, item.URL, parsed.Title, parsed.Content, parsed.Links,
+								result.Headers.Get("ETag"), result.Headers.Get("Last-Modified"))
+							if err != nil {
+								fail(0, err.Error())
+								return
+							}
+							addToJob(pageID)
+						}
+
+					default:
+						fail(result.StatusCode, fmt.Sprintf("http status %d", result.StatusCode))
 						return
 					}
 
+					ok = true
 					mutate(func(p *Progress) {
 						p.Processed++
 						p.LastError = ""
 					})
 
-					if store != nil {
-						page := storage.Page{
-							URL:           item.URL,
-							NormalizedURL: parser.NormalizeURL(item.URL),
-							Title:         parsed.Title,
-							Content:       parsed.Content,
-							StatusCode:    result.StatusCode,
-						}
-						pageID, err := store.SavePage(ctx, page)
-						if err != nil {
-							mutate(func(p *Progress) {
-								p.Failed++
-								p.LastError = err.Error()
-							})
-						} else if opts.JobID != "" && page.Content != "" {
-							if err := store.AddJobPage(ctx, opts.JobID, pageID, item.Depth); err != nil {
-								mutate(func(p *Progress) { p.LastError = err.Error() })
-							}
-						}
-						for _, link := range parsed.Links {
-							_ = store.SaveLink(ctx, parser.NormalizeURL(item.URL), link)
-						}
-					}
-
-						// If a callback URL was provided, notify it asynchronously for this saved page.
-						if opts.CallbackURL != "" {
-							// Copy page data for the callback payload.
-							cbPage := storage.Page{
-								URL:           item.URL,
-								NormalizedURL: parser.NormalizeURL(item.URL),
-								Title:         parsed.Title,
-								Content:       parsed.Content,
-								StatusCode:    result.StatusCode,
-							}
-							if cbPage.Content != "" {
-								cbPage.ContentHash = storage.HashContent(cbPage.Content)
-							}
-							jobID := opts.JobID
-							callback := opts.CallbackURL
-							go func(page storage.Page, callbackURL, job string) {
-								ctxPost, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-								defer cancel()
-								payload := map[string]any{
-									"url":            page.URL,
-									"normalized_url": page.NormalizedURL,
-									"title":          page.Title,
-									"content":        page.Content,
-									"content_hash":   page.ContentHash,
-									"status_code":    page.StatusCode,
-								}
-								if job != "" {
-									payload["job_id"] = job
-								}
-								b, _ := json.Marshal(payload)
-								req, err := http.NewRequestWithContext(ctxPost, "POST", callbackURL, bytes.NewReader(b))
-								if err != nil {
-									return
-								}
-								req.Header.Set("Content-Type", "application/json")
-								client := &http.Client{}
-								resp, err := client.Do(req)
-								if err == nil && resp != nil {
-									resp.Body.Close()
-								}
-							}(cbPage, callback, jobID)
-						}
-
 					if opts.Recursive && item.Depth < opts.MaxDepth {
-						for _, link := range parsed.Links {
+						for _, link := range links {
 							if !queue.enqueue(link, item.Depth+1) {
 								continue
 							}

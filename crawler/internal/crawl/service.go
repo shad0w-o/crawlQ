@@ -57,7 +57,6 @@ func (s *Service) Start(opts Options) (Job, error) {
 			Concurrency: opts.Concurrency,
 			Delay:       opts.Delay,
 			UserAgent:   opts.UserAgent,
-			CallbackURL: opts.CallbackURL,
 		},
 		Progress: Progress{
 			Status:    StatusQueued,
@@ -81,7 +80,7 @@ func (s *Service) Start(opts Options) (Job, error) {
 			j.Progress.StartedAt = time.Now()
 		})
 
-		// Propagate the job ID into the runner options so callbacks know which job produced pages.
+		// The runner records which job produced each page.
 		optsWithID := opts
 		optsWithID.JobID = jobID
 
@@ -108,16 +107,6 @@ func (s *Service) Start(opts Options) (Job, error) {
 	}(id, ctx)
 
 	return s.snapshot(id), nil
-}
-
-func (s *Service) List() []Job {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	jobs := make([]Job, 0, len(s.jobs))
-	for _, job := range s.jobs {
-		jobs = append(jobs, *cloneJob(job))
-	}
-	return jobs
 }
 
 func (s *Service) Get(id string) (Job, bool) {
