@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"crawler/internal/config"
@@ -25,8 +24,6 @@ type crawlRequest struct {
 	MaxPages    *int     `json:"maxPages"`
 	Concurrency *int     `json:"concurrency"`
 	DelayMs     *int     `json:"delayMs"`
-	UserAgent   string   `json:"userAgent"`
-	CallbackURL string   `json:"callbackUrl"`
 }
 
 func main() {
@@ -44,13 +41,19 @@ func main() {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(cors(cfg))
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(requireToken(cfg.APIToken))
 
-		api.Get("/crawls", func(w http.ResponseWriter, r *http.Request) {
-			writeJSON(w, http.StatusOK, map[string]any{"jobs": service.List()})
+		// The limits crawl requests are clamped into, so the server can show them to users.
+		api.Get("/limits", func(w http.ResponseWriter, r *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]int{
+				"maxPages":    cfg.MaxPages,
+				"maxDepth":    cfg.MaxDepth,
+				"concurrency": cfg.Concurrency,
+				"minDelayMs":  cfg.DelayMs,
+				"maxDelayMs":  cfg.MaxDelayMs,
+			})
 		})
 
 		api.Post("/crawls", func(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +107,16 @@ func main() {
 			writeJSON(w, http.StatusOK, map[string]any{"documents": docs, "nextAfter": nextAfter})
 		})
 
+		// URLs the job couldn't fetch or parse, for the crawl report.
+		api.Get("/crawls/{id}/failures", func(w http.ResponseWriter, r *http.Request) {
+			failures, err := store.JobFailures(r.Context(), chi.URLParam(r, "id"), 500)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"failures": failures})
+		})
+
 		api.Post("/crawls/{id}/cancel", func(w http.ResponseWriter, r *http.Request) {
 			if !service.Cancel(chi.URLParam(r, "id")) {
 				w.Header().Set("Content-Type", "text/plain")
@@ -117,47 +130,6 @@ func main() {
 
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-
-	// Debug routes (introspection-only) — not part of the public API used by the server.
-	r.Get("/debug/stats", func(w http.ResponseWriter, r *http.Request) {
-		count, err := store.Stats(r.Context())
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{"pages": count})
-	})
-
-	r.Get("/debug/search", func(w http.ResponseWriter, r *http.Request) {
-		q := strings.TrimSpace(r.URL.Query().Get("q"))
-		if q == "" {
-			http.Error(w, "missing ?q=", http.StatusBadRequest)
-			return
-		}
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-		if limit == 0 {
-			limit = 20
-		}
-		results, err := store.Search(r.Context(), q, limit)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
-		}
-		if results == nil {
-			results = []storage.SearchResult{}
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"query":   q,
-			"count":   len(results),
-			"results": results,
-		})
-	})
-
-	r.Get("/", func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		html := "<!doctype html><html><head><meta charset=\"utf-8\"><title>CrawlQ API</title></head><body><h1>CrawlQ API</h1><p>Use <code>POST /api/crawls</code> to start a crawl and <code>GET /api/crawls</code> to list jobs. Debug routes live under <code>/debug/</code>.</p></body></html>"
-		_, _ = w.Write([]byte(html))
 	})
 
 	addr := ":" + cfg.APIPort
@@ -175,37 +147,21 @@ func crawlOptionsFromRequest(req crawlRequest, cfg config.Config) (crawl.Options
 		recursive = *req.Recursive
 	}
 
-	maxDepth := cfg.MaxDepth
+	// Omitted values default to the configured limits; requested ones are clamped into them.
+	// This is the only place crawl size and politeness are enforced.
+	maxDepth, maxPages, concurrency, delayMs := cfg.MaxDepth, cfg.MaxPages, cfg.Concurrency, cfg.DelayMs
 	if req.MaxDepth != nil {
-		maxDepth = *req.MaxDepth
+		maxDepth = min(max(*req.MaxDepth, 0), cfg.MaxDepth)
 	}
-	// Enforce server-side upper bound for safety
-	if maxDepth > cfg.MaxDepth {
-		maxDepth = cfg.MaxDepth
-	}
-
-	maxPages := cfg.MaxPages
 	if req.MaxPages != nil {
-		maxPages = *req.MaxPages
+		maxPages = min(max(*req.MaxPages, 1), cfg.MaxPages)
 	}
-	if maxPages > cfg.MaxPages {
-		maxPages = cfg.MaxPages
-	}
-
-	concurrency := cfg.Concurrency
 	if req.Concurrency != nil {
-		concurrency = *req.Concurrency
+		concurrency = min(max(*req.Concurrency, 1), cfg.Concurrency)
 	}
-	delayMs := cfg.DelayMs
 	if req.DelayMs != nil {
-		delayMs = *req.DelayMs
+		delayMs = min(max(*req.DelayMs, cfg.DelayMs), cfg.MaxDelayMs)
 	}
-	userAgent := strings.TrimSpace(req.UserAgent)
-	if userAgent == "" {
-		userAgent = cfg.UserAgent
-	}
-
-	callback := strings.TrimSpace(req.CallbackURL)
 
 	return crawl.Options{
 		Seeds:       req.Seeds,
@@ -214,8 +170,7 @@ func crawlOptionsFromRequest(req crawlRequest, cfg config.Config) (crawl.Options
 		MaxPages:    maxPages,
 		Concurrency: concurrency,
 		Delay:       time.Duration(delayMs) * time.Millisecond,
-		UserAgent:   userAgent,
-		CallbackURL: callback,
+		UserAgent:   cfg.UserAgent,
 	}, nil
 }
 
@@ -231,26 +186,6 @@ func requireToken(token string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if token != "" && r.Method != http.MethodOptions && r.Header.Get("Authorization") != "Bearer "+token {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
-				return
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
-}
-
-func cors(cfg config.Config) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if cfg.AllowedOrigins != "" {
-				w.Header().Set("Access-Control-Allow-Origin", cfg.AllowedOrigins)
-			} else {
-				// Default to no-open CORS for deployed use; set CORS_ALLOWED_ORIGINS for local testing.
-				w.Header().Set("Access-Control-Allow-Origin", "null")
-			}
-			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
-			w.Header().Set("Access-Control-Allow-Methods", "GET,POST,OPTIONS")
-			if r.Method == http.MethodOptions {
-				w.WriteHeader(http.StatusNoContent)
 				return
 			}
 			next.ServeHTTP(w, r)
