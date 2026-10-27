@@ -2,4 +2,6 @@
 pgdata
 bin/
 *.exe
-crawlQ_project.md
+node_modules
+dist
+.editorconfig
