@@ -1,0 +1,16 @@
+{
+    "name": "crawlq-server",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "start": "node --env-file-if-exists=.env src/index.js",
+        "dev": "node --watch --env-file-if-exists=.env src/index.js",
+        "migrate": "node --env-file-if-exists=.env src/db/migrate.js"
+    },
+    "dependencies": {
+        "cors": "^2.8.6",
+        "express": "^5.2.1",
+        "jsonwebtoken": "^9.0.3",
+        "pg": "^8.23.1"
+    }
+}
