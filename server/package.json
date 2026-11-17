@@ -5,11 +5,13 @@
     "scripts": {
         "start": "node --env-file-if-exists=.env src/index.js",
         "dev": "node --watch --env-file-if-exists=.env src/index.js",
-        "migrate": "node --env-file-if-exists=.env src/db/migrate.js"
+        "migrate": "node --env-file-if-exists=.env src/db/migrate.js",
+        "eval": "node --env-file-if-exists=.env eval/run.js"
     },
     "dependencies": {
         "cors": "^2.8.6",
         "express": "^5.2.1",
+        "express-rate-limit": "^8.7.4",
         "jsonwebtoken": "^9.0.3",
         "pg": "^8.23.1"
     }

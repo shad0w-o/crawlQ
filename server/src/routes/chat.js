@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { pool } from '../db/pool.js'
 import { HttpError } from '../middleware/errors.js'
+import { rateLimit, userAndIP } from '../middleware/rateLimit.js'
 import { embedQuery } from '../services/embedder.js'
 import { streamAnswer } from '../services/llm.js'
 import { search } from '../services/retriever.js'
@@ -55,9 +56,7 @@ router.delete('/chats/:id', async (req, res) => {
     res.status(204).end()
 })
 
-// Body: { chatId?, message, sourceIds }. Without chatId a new chat is started.
-// The conversation is stored in the database, so the client only sends the new message.
-router.post('/chat', async (req, res) => {
+router.post('/chat', rateLimit({ name: 'chat', windowMs: 5 * 60_000, limit: 20, key: userAndIP }), async (req, res) => {
     const message = String(req.body?.message || '').trim()
     if (!message) throw new HttpError(400, 'message is required')
     if (message.length > 4000) throw new HttpError(400, 'message is too long')
@@ -79,13 +78,11 @@ router.post('/chat', async (req, res) => {
     let prompt = message
     let docs = []
     if (sourceIds.length > 0) {
-        // Retrieve with the last two user turns, so follow-ups like "and what about cleanup?" keep their context.
         const query = [...history.filter((m) => m.role === 'user').slice(-1).map((m) => m.content), message].join('\n')
         const { chatTopK } = await getUserSettings(req.user.id)
         const vector = await embedQuery(query)
-        const chunks = await search(sourceIds, vector, chatTopK)
+        const chunks = await search(sourceIds, vector, chatTopK, query)
 
-        // Group chunks by document so each page gets one number, in order of best match.
         for (const chunk of chunks) {
             let doc = docs.find((d) => d.documentId === chunk.document_id)
             if (!doc) {
@@ -101,14 +98,11 @@ router.post('/chat', async (req, res) => {
         prompt = `<excerpts>\n${excerpts}\n</excerpts>\n\n${message}`
     }
 
-    // Stop asking the model if the user leaves; nothing is saved then.
     const abort = new AbortController()
     res.on('close', () => {
         if (!res.writableEnded) abort.abort()
     })
-    // Errors up to here (bad input, every model busy) are normal JSON errors. From here on the answer streams as
-    // server-sent events: "token" events with the text as it arrives, then "done" with the chat id and citations,
-    // or "error" if the stream breaks.
+
     const stream = await streamAnswer({
         system,
         messages: [...history, { role: 'user', content: prompt }],
@@ -127,7 +121,7 @@ router.post('/chat', async (req, res) => {
             answer += text
             send('token', { text })
         }
-        // Some models (gpt-oss) cite as 【1】 or [1†L3-L5]; store them as plain [1] so citations match up.
+
         answer = answer
             .replace(/【/g, '[')
             .replace(/】/g, ']')
@@ -135,12 +129,10 @@ router.post('/chat', async (req, res) => {
             .trim()
         if (!answer) throw new Error('the model returned an empty answer')
 
-        // Citations come from our rows, not from the model. Only keep the ones the answer actually cites.
         const cited = new Set([...answer.matchAll(/\[(\d+)\]/g)].map((m) => Number(m[1])))
         const citations = docs.filter((d) => cited.has(d.n)).map((d) => ({ n: d.n, title: d.title, url: d.url }))
         const model = `${stream.model} · ${stream.provider}`
 
-        // Store the exchange only once the answer is complete, so a failed or abandoned one leaves no half-saved chat.
         const client = await pool.connect()
         try {
             await client.query('BEGIN')
