@@ -88,7 +88,7 @@ export default function Search({ sources, settings }) {
                             <h2>
                                 {results.length} result{results.length === 1 ? '' : 's'}
                             </h2>
-                            <span className="hint">Score is cosine similarity (higher is closer)</span>
+                            <span className="hint">Score combines meaning and keyword match (1 = top for both)</span>
                         </div>
                         {results.length === 0 ? (
                             <div className="empty">Nothing indexed in these sources yet.</div>
