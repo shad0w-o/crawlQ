@@ -2,10 +2,14 @@ package fetcher
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -27,24 +31,142 @@ type Fetcher struct {
 	userAgent string
 	limiters  map[string]*rate.Limiter
 	mu        sync.Mutex
-	robots    map[string]*robotstxt.RobotsData
+	robots    map[string]*robotsEntry
 	delay     time.Duration
 }
 
+// robots.txt of one host, fetched once by whichever worker gets there first while the others wait.
+type robotsEntry struct {
+	once sync.Once
+	data *robotstxt.RobotsData // nil: no usable robots.txt, everything is allowed
+}
+
+// Ranges the netip checks in isPublicAddress don't cover. The IPv6 ones are translation and tunnel ranges with an
+// IPv4 address inside, which a network with NAT64 or 6to4 would route to that (possibly private) IPv4 address.
+var blockedPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),
+	netip.MustParsePrefix("10.0.0.0/8"),
+	netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"),
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("198.18.0.0/15"),  // benchmarking
+	netip.MustParsePrefix("64:ff9b::/96"),   // NAT64
+	netip.MustParsePrefix("64:ff9b:1::/48"), // local-use NAT64
+	netip.MustParsePrefix("2001::/32"),      // Teredo
+	netip.MustParsePrefix("2002::/16"),      // 6to4
+}
+
 func New(userAgent string, delay time.Duration) *Fetcher {
-	return &Fetcher{
-		client: &http.Client{
-			Timeout: 15 * time.Second,
-			Transport: &http.Transport{
-				MaxIdleConns:        20,
-				MaxIdleConnsPerHost: 5,
-			},
-		},
+	f := &Fetcher{
 		userAgent: userAgent,
 		limiters:  make(map[string]*rate.Limiter),
-		robots:    make(map[string]*robotstxt.RobotsData),
+		robots:    make(map[string]*robotsEntry),
 		delay:     delay,
 	}
+	f.client = &http.Client{
+		Timeout: 15 * time.Second,
+		Transport: &http.Transport{
+			MaxIdleConns:        20,
+			MaxIdleConnsPerHost: 5,
+			DialContext:         f.dialPublicAddress,
+		},
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			// replacing the default policy also drops its redirect limit, so it's restored here
+			if len(via) >= 10 {
+				return errors.New("stopped after 10 redirects")
+			}
+			_, err := validateURL(req.Context(), req.URL.String())
+			return err
+		},
+	}
+	return f
+}
+
+func validateURL(ctx context.Context, rawURL string) (*url.URL, error) {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return nil, fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return nil, fmt.Errorf("only http and https URLs are allowed")
+	}
+	if u.Hostname() == "" {
+		return nil, fmt.Errorf("URL must include a host")
+	}
+	if u.User != nil {
+		return nil, fmt.Errorf("URLs with credentials are not allowed")
+	}
+	if port := u.Port(); port != "" {
+		value, err := strconv.Atoi(port)
+		if err != nil || value < 1 || value > 65535 {
+			return nil, fmt.Errorf("invalid URL port")
+		}
+	}
+	if _, err := publicAddresses(ctx, u.Hostname()); err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+func publicAddresses(ctx context.Context, host string) ([]netip.Addr, error) {
+	if ip, err := netip.ParseAddr(host); err == nil {
+		if !isPublicAddress(ip) {
+			return nil, fmt.Errorf("blocked private address %s", ip)
+		}
+		return []netip.Addr{ip}, nil
+	}
+
+	// One message for "doesn't resolve" and "resolves to a private address", without the addresses or the
+	// resolver's error: these reach users, who could otherwise map the internal network through them.
+	notPublic := fmt.Errorf("host %q does not resolve to a public address", host)
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addresses) == 0 {
+		return nil, notPublic
+	}
+	for _, address := range addresses {
+		if !isPublicAddress(address) {
+			return nil, notPublic
+		}
+	}
+	return addresses, nil
+}
+
+func isPublicAddress(address netip.Addr) bool {
+	address = address.Unmap()
+	if !address.IsValid() || !address.IsGlobalUnicast() || address.IsPrivate() || address.IsLoopback() ||
+		address.IsLinkLocalUnicast() || address.IsLinkLocalMulticast() || address.IsUnspecified() {
+		return false
+	}
+	for _, prefix := range blockedPrefixes {
+		if prefix.Contains(address) {
+			return false
+		}
+	}
+	return true
+}
+
+func (f *Fetcher) dialPublicAddress(ctx context.Context, network, address string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil {
+		return nil, err
+	}
+	addresses, err := publicAddresses(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+
+	dialer := net.Dialer{}
+	var lastErr error
+	for _, ip := range addresses {
+		conn, err := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+	}
+	return nil, fmt.Errorf("connect to public address for %q: %w", host, lastErr)
 }
 
 func (f *Fetcher) getLimiter(host string) *rate.Limiter {
@@ -64,50 +186,59 @@ func (f *Fetcher) getLimiter(host string) *rate.Limiter {
 	return limiter
 }
 
-func (f *Fetcher) isAllowed(ctx context.Context, rawURL string) bool {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return false
-	}
-	host := u.Scheme + "://" + u.Host
-
+func (f *Fetcher) isAllowed(ctx context.Context, u *url.URL) bool {
+	key := u.Scheme + "://" + u.Host
 	f.mu.Lock()
-	robots, ok := f.robots[host]
-	f.mu.Unlock()
+	entry, ok := f.robots[key]
 	if !ok {
-		// fetch robots.txt
-		robotsURL := host + "/robots.txt"
-		req, _ := http.NewRequestWithContext(ctx, "GET", robotsURL, nil)
-		req.Header.Set("User-Agent", f.userAgent)
-		resp, err := f.client.Do(req)
-		if err != nil {
-			// fail open if cannot fetch robots.txt
-			return true
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		data, err := robotstxt.FromBytes(body)
-		if err != nil {
-			return true
-		}
-		f.mu.Lock()
-		f.robots[host] = data
-		f.mu.Unlock()
-		robots = data
+		entry = &robotsEntry{}
+		f.robots[key] = entry
 	}
-	return robots.TestAgent(u.Path, f.userAgent)
+	f.mu.Unlock()
+
+	entry.once.Do(func() { entry.data = f.fetchRobots(ctx, key) })
+	return entry.data == nil || entry.data.TestAgent(u.Path, f.userAgent)
+}
+
+// fetchRobots fails open (nil) when robots.txt can't be fetched, and the result is kept either way, so an
+// unreachable robots.txt isn't requested again for every page.
+func (f *Fetcher) fetchRobots(ctx context.Context, origin string) *robotstxt.RobotsData {
+	u, _ := url.Parse(origin)
+	// it's a request to the host like any other, so it waits its turn
+	if err := f.getLimiter(u.Host).Wait(ctx); err != nil {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(ctx, "GET", origin+"/robots.txt", nil)
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("User-Agent", f.userAgent)
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return nil
+	}
+	// by status: 2xx is parsed, 4xx allows everything, 5xx disallows everything
+	data, err := robotstxt.FromStatusAndBytes(resp.StatusCode, body)
+	if err != nil {
+		return nil
+	}
+	return data
 }
 
 // Fetch GETs a page. If etag or lastModified are set (from a previous fetch), the request is
 // conditional and an unchanged page comes back as 304 with no body.
 func (f *Fetcher) Fetch(ctx context.Context, rawURL, etag, lastModified string) Result {
-	if !f.isAllowed(ctx, rawURL) {
-		return Result{URL: rawURL, Error: fmt.Errorf("blocked by robots.txt")}
-	}
-
-	u, err := url.Parse(rawURL)
+	u, err := validateURL(ctx, rawURL)
 	if err != nil {
 		return Result{URL: rawURL, Error: err}
+	}
+	if !f.isAllowed(ctx, u) {
+		return Result{URL: rawURL, Error: fmt.Errorf("blocked by robots.txt")}
 	}
 
 	limiter := f.getLimiter(u.Host)
