@@ -5,3 +5,4 @@ bin/
 node_modules
 dist
 .editorconfig
+.vectors.json

@@ -1,0 +1,428 @@
+[
+    {
+        "q": "Who started building WebCrawler, and when?",
+        "answer": "January 27, 1994",
+        "urls": [
+            "https://en.wikipedia.org/wiki/WebCrawler"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "Mercator adaptive politeness policy",
+        "answer": "10t seconds",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_crawler"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "How long do different crawlers wait between requests to one server?",
+        "answer": "WIRE crawler",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_crawler"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What does Crawl-delay in robots.txt do?",
+        "answer": "Crawl-delay",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_crawler"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "Why do spider webs stay sticky?",
+        "answer": "hygroscopic",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Spider_web"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "Larinioides cornutus",
+        "answer": "Larinioides",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Spider_web"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "How old are the oldest known spider webs?",
+        "answer": "Cretaceous",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Spider_web"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What are crawlers called that only download pages similar to a given topic?",
+        "answer": "focused crawler",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_crawler"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "Which page ordering strategies were compared in the stanford.edu crawl simulation?",
+        "answer": "partial PageRank",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_crawler"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "forward index and inverted index as producer and consumer",
+        "answer": "producer-consumer",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Index_(search_engine)"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "What is the clickable text of a link called?",
+        "answer": "anchor text",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Hyperlink"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "Spiderbot Commodore 64 game",
+        "answer": "Commodore 64",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Spiderbot_(video_game)"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "What vocabulary does FOAF use to describe people?",
+        "answer": "Resource Description Framework",
+        "urls": [
+            "https://en.wikipedia.org/wiki/FOAF_(software)"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "How long was Apache the most used web server?",
+        "answer": "end of 2015",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_server"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "RFC 1867 form-based file upload",
+        "answer": "RFC 1867",
+        "urls": [
+            "https://en.wikipedia.org/wiki/HTML"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "When was HTML5 standardized?",
+        "answer": "28 October 2014",
+        "urls": [
+            "https://en.wikipedia.org/wiki/HTML"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "A programming style where code describes the data to match and what to do with it",
+        "answer": "sed and AWK",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Data-driven_programming"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "How do Rosenfeld and Morville define web content?",
+        "answer": "stuff in your website",
+        "urls": [
+            "https://en.wikipedia.org/wiki/Web_content"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "Which status code does the receiver return right away in the Logic Apps asynchronous pattern?",
+        "answer": "202 ACCEPTED",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/connectors/connectors-native-http"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "Azure-AsyncOperation header",
+        "answer": "Azure-AsyncOperation",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "How long should a client wait before checking an Azure Resource Manager operation again?",
+        "answer": "Retry-After",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "application/problem+xml",
+        "answer": "problem+xml",
+        "urls": [
+            "https://www.rfc-editor.org/rfc/rfc9457"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "What media type do problem details use in JSON?",
+        "answer": "application/problem+json",
+        "urls": [
+            "https://www.rfc-editor.org/rfc/rfc9457"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What does .spec.backoffLimit control?",
+        "answer": "backoffLimit",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "concurrencyPolicy in a CronJob",
+        "answer": "concurrencyPolicy",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "How late can a missed CronJob still start?",
+        "answer": "startingDeadlineSeconds",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "How can a client upload straight to storage with limited, time-bound access?",
+        "answer": "time-limited access",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/architecture/patterns/valet-key"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What should happen to messages that keep failing to process?",
+        "answer": "dead-letter",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/architecture/patterns/queue-based-load-leveling",
+            "https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "Does KEDA replace the Horizontal Pod Autoscaler?",
+        "answer": "Horizontal Pod",
+        "urls": [
+            "https://keda.sh/"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "Should a mobile app and a web app share one backend API?",
+        "answer": "BFF",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/architecture/patterns/backends-for-frontends"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "Is the Consumption plan still recommended for new function apps?",
+        "answer": "Flex Consumption",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/azure-functions/functions-scale"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "How do I handle receiving the same message twice?",
+        "answer": "at-least-once",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/architecture/patterns/idempotent-consumer"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What is HATEOAS?",
+        "answer": "HATEOAS",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "ETag and If-None-Match in a REST API",
+        "answer": "If-None-Match",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-implementation"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "Which protocols does Azure Event Grid support?",
+        "answer": "MQTT",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/event-grid/overview"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What kinds of functions do you write in Durable Functions?",
+        "answer": "orchestrator, activity, and entity",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/durable-task/durable-functions/durable-functions-overview"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What is a job replica in Azure Container Apps?",
+        "answer": "Job replica",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/container-apps/jobs"
+        ],
+        "type": "keyword"
+    },
+    {
+        "q": "How does instrumenting code help find slow parts?",
+        "answer": "hot paths",
+        "urls": [
+            "https://learn.microsoft.com/en-us/azure/well-architected/performance-efficiency/optimize-code-infrastructure"
+        ],
+        "type": "paraphrase"
+    },
+    {
+        "q": "What does backoffLimit do?",
+        "answer": "backoffLimit",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does backoffLimitPerIndex do?",
+        "answer": "backoffLimitPerIndex",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does completionMode do?",
+        "answer": "completionMode",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does concurrencyPolicy do?",
+        "answer": "concurrencyPolicy",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does controllerRef do?",
+        "answer": "controllerRef",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does failedJobsHistoryLimit do?",
+        "answer": "failedJobsHistoryLimit",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does jobTemplate do?",
+        "answer": "jobTemplate",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs",
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does maxFailedIndexes do?",
+        "answer": "maxFailedIndexes",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does podFailurePolicy do?",
+        "answer": "podFailurePolicy",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does restartPolicy do?",
+        "answer": "restartPolicy",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does schedulingGroup do?",
+        "answer": "schedulingGroup",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does startingDeadlineSeconds do?",
+        "answer": "startingDeadlineSeconds",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does successfulJobsHistoryLimit do?",
+        "answer": "successfulJobsHistoryLimit",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does timeZone do?",
+        "answer": "timeZone",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs"
+        ],
+        "type": "identifier"
+    },
+    {
+        "q": "What does workloadRef do?",
+        "answer": "workloadRef",
+        "urls": [
+            "https://kubernetes.io/docs/concepts/workloads/controllers/job"
+        ],
+        "type": "identifier"
+    }
+]
