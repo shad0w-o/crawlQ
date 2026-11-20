@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"log"
 	"net/http"
+	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"crawler/internal/config"
@@ -17,7 +20,11 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 )
 
+// Job ids are chosen by the server (32 hex chars) so it can find a job whose start request timed out.
+var jobIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
 type crawlRequest struct {
+	ID          string   `json:"id"`
 	Seeds       []string `json:"seeds"`
 	Recursive   *bool    `json:"recursive"`
 	MaxDepth    *int     `json:"maxDepth"`
@@ -29,12 +36,20 @@ type crawlRequest struct {
 func main() {
 	cfg := config.Load()
 	ctx := context.Background()
+	// The token is the only thing keeping the public internet out of this API (Heroku apps are public).
+	if len(strings.TrimSpace(cfg.APIToken)) < 32 {
+		log.Fatal("CRAWLER_API_TOKEN must be at least 32 characters (openssl rand -hex 32)")
+	}
 
 	store, err := storage.New(ctx, cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("postgres connect: %v", err)
 	}
 	defer store.Close()
+
+	if err := store.Migrate(ctx, "migrations"); err != nil {
+		log.Fatalf("crawl migrations: %v", err)
+	}
 
 	service := crawl.NewService(store)
 
@@ -68,6 +83,12 @@ func main() {
 				http.Error(w, err.Error(), http.StatusBadRequest)
 				return
 			}
+
+			if req.ID != "" && !jobIDPattern.MatchString(req.ID) {
+				http.Error(w, "id must be 32 lowercase hex characters", http.StatusBadRequest)
+				return
+			}
+			opts.JobID = req.ID
 
 			job, err := service.Start(opts)
 			if err != nil {
@@ -126,10 +147,39 @@ func main() {
 			}
 			writeJSON(w, http.StatusOK, map[string]string{"status": "cancelled"})
 		})
+
+		// Forget jobs whose source or account was deleted: stop them if they still run, and delete their pages
+		// and failures.
+		api.Post("/jobs/delete", func(w http.ResponseWriter, r *http.Request) {
+			var req struct {
+				IDs []string `json:"ids"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+				http.Error(w, "invalid JSON body", http.StatusBadRequest)
+				return
+			}
+			for _, id := range req.IDs {
+				service.Cancel(id)
+			}
+			if err := store.DeleteJobs(r.Context(), req.IDs); err != nil {
+				log.Printf("delete jobs: %v", err)
+				http.Error(w, "could not delete jobs", http.StatusInternalServerError)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]int{"deleted": len(req.IDs)})
+		})
 	})
 
 	r.Get("/health", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+
+	r.Get("/ready", func(w http.ResponseWriter, r *http.Request) {
+		if err := store.Ping(r.Context()); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unavailable"})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
 	})
 
 	addr := ":" + cfg.APIPort
@@ -180,11 +230,11 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-// requireToken guards the internal API with a shared secret. Empty token disables the check (local dev).
 func requireToken(token string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if token != "" && r.Method != http.MethodOptions && r.Header.Get("Authorization") != "Bearer "+token {
+			given := []byte(r.Header.Get("Authorization"))
+			if subtle.ConstantTimeCompare(given, []byte("Bearer "+token)) != 1 {
 				http.Error(w, "unauthorized", http.StatusUnauthorized)
 				return
 			}

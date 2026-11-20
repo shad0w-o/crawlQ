@@ -27,11 +27,25 @@ type Service struct {
 }
 
 func NewService(store *storage.Store) *Service {
-	return &Service{
+	s := &Service{
 		store:   store,
 		jobs:    make(map[string]*Job),
 		cancels: make(map[string]context.CancelFunc),
 	}
+	// Finished jobs stay visible for a day (the server reads the result within seconds), then are dropped
+	// so the map doesn't grow forever.
+	go func() {
+		for range time.Tick(10 * time.Minute) {
+			s.mu.Lock()
+			for id, job := range s.jobs {
+				if _, running := s.cancels[id]; !running && time.Since(job.UpdatedAt) > 24*time.Hour {
+					delete(s.jobs, id)
+				}
+			}
+			s.mu.Unlock()
+		}
+	}()
+	return s
 }
 
 func (s *Service) Start(opts Options) (Job, error) {
@@ -42,9 +56,12 @@ func (s *Service) Start(opts Options) (Job, error) {
 		return Job{}, errors.New("at least one seed URL is required")
 	}
 
-	id, err := newID()
-	if err != nil {
-		return Job{}, err
+	id := opts.JobID
+	if id == "" {
+		var err error
+		if id, err = newID(); err != nil {
+			return Job{}, err
+		}
 	}
 	now := time.Now()
 	job := &Job{
@@ -70,6 +87,11 @@ func (s *Service) Start(opts Options) (Job, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 
 	s.mu.Lock()
+	if _, exists := s.jobs[id]; exists {
+		s.mu.Unlock()
+		cancel()
+		return Job{}, errors.New("a job with this id already exists")
+	}
 	s.jobs[id] = job
 	s.cancels[id] = cancel
 	s.mu.Unlock()

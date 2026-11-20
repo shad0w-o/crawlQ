@@ -8,7 +8,7 @@ import (
 type Config struct {
 	DatabaseURL string
 	APIPort     string
-	APIToken    string // shared secret the server sends; empty disables the check (local dev)
+	APIToken    string
 	UserAgent   string
 	MaxPages    int
 	MaxDepth    int
@@ -20,7 +20,7 @@ type Config struct {
 func Load() Config {
 	return Config{
 		DatabaseURL: envOr("DATABASE_URL", "postgres://crawler:crawler@localhost:5432/crawler?sslmode=disable"),
-		APIPort:     envOr("API_PORT", "8080"),
+		APIPort:     envOr("PORT", envOr("API_PORT", "8080")),
 		APIToken:    os.Getenv("CRAWLER_API_TOKEN"),
 		UserAgent:   envOr("CRAWLER_USER_AGENT", "CrawlerBot/1.0 (+https://example.com/bot)"),
 		MaxPages:    envInt("CRAWLER_MAX_PAGES", 1000),
