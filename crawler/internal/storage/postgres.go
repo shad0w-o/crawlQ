@@ -3,6 +3,10 @@ package storage
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -28,7 +32,10 @@ func (s *Store) Close() {
 	s.pool.Close()
 }
 
-// SavePage upserts a fetched page by URL and returns its id.
+func (s *Store) Ping(ctx context.Context) error {
+	return s.pool.Ping(ctx)
+}
+
 func (s *Store) SavePage(ctx context.Context, url, title, content string, links []string, etag, lastModified string) (int, error) {
 	var id int
 	err := s.pool.QueryRow(ctx, `
@@ -46,7 +53,6 @@ func (s *Store) SavePage(ctx context.Context, url, title, content string, links 
 	return id, err
 }
 
-// KnownPage is what we stored the last time a URL was fetched.
 type KnownPage struct {
 	ID           int
 	ETag         string
@@ -54,7 +60,6 @@ type KnownPage struct {
 	Links        []string
 }
 
-// GetKnownPage returns the stored page for a URL, or nil if it was never fetched.
 func (s *Store) GetKnownPage(ctx context.Context, url string) (*KnownPage, error) {
 	var p KnownPage
 	err := s.pool.QueryRow(ctx, `
@@ -69,13 +74,11 @@ func (s *Store) GetKnownPage(ctx context.Context, url string) (*KnownPage, error
 	return &p, nil
 }
 
-// TouchPage marks an unchanged page (HTTP 304) as just fetched.
 func (s *Store) TouchPage(ctx context.Context, id int) error {
 	_, err := s.pool.Exec(ctx, `UPDATE pages SET fetched_at = NOW() WHERE id = $1`, id)
 	return err
 }
 
-// AddFailure records a URL a job couldn't fetch or parse. statusCode 0 is stored as null.
 func (s *Store) AddFailure(ctx context.Context, jobID, url string, statusCode int, message string) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO crawl_failures (job_id, url, status_code, error) VALUES ($1, $2, NULLIF($3, 0), $4)
@@ -90,7 +93,6 @@ type JobFailure struct {
 	CreatedAt  time.Time `json:"createdAt"`
 }
 
-// JobFailures returns up to limit failures for a job, oldest first.
 func (s *Store) JobFailures(ctx context.Context, jobID string, limit int) ([]JobFailure, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT url, status_code, error, created_at FROM crawl_failures
@@ -112,7 +114,6 @@ func (s *Store) JobFailures(ctx context.Context, jobID string, limit int) ([]Job
 	return failures, rows.Err()
 }
 
-// AddJobPage records that a crawl job produced a page, so the server can pull a job's documents.
 func (s *Store) AddJobPage(ctx context.Context, jobID string, pageID, depth int) error {
 	_, err := s.pool.Exec(ctx, `
 		INSERT INTO crawl_pages (job_id, page_id, depth) VALUES ($1, $2, $3)
@@ -130,7 +131,6 @@ type JobDocument struct {
 	FetchedAt time.Time `json:"fetchedAt"`
 }
 
-// JobDocuments returns a job's pages with crawl_pages.id > after, ordered by that id (keyset pagination).
 func (s *Store) JobDocuments(ctx context.Context, jobID string, after int64, limit int) ([]JobDocument, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT cp.id, p.url, p.title, p.content, cp.depth, p.fetched_at
@@ -154,4 +154,71 @@ func (s *Store) JobDocuments(ctx context.Context, jobID string, after int64, lim
 		docs = append(docs, d)
 	}
 	return docs, rows.Err()
+}
+
+// DeleteJobs removes what the jobs stored. Pages are shared (a later crawl of the same URL reuses one for its
+// ETag), so a page is only deleted once no job refers to it.
+func (s *Store) DeleteJobs(ctx context.Context, jobIDs []string) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `DELETE FROM crawl_pages WHERE job_id = ANY($1)`, jobIDs); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM crawl_failures WHERE job_id = ANY($1)`, jobIDs); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM pages p WHERE NOT EXISTS (SELECT 1 FROM crawl_pages cp WHERE cp.page_id = p.id)`); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// Migrate applies SQL migration files once in filename order.
+func (s *Store) Migrate(ctx context.Context, dir string) error {
+	if _, err := s.pool.Exec(ctx, `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`); err != nil {
+		return err
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	sort.Slice(entries, func(i, j int) bool { return entries[i].Name() < entries[j].Name() })
+
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".sql" {
+			continue
+		}
+		var applied bool
+		if err := s.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE name = $1)`, entry.Name()).Scan(&applied); err != nil {
+			return err
+		}
+		if applied {
+			continue
+		}
+
+		sql, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return err
+		}
+		tx, err := s.pool.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, string(sql)); err != nil {
+			_ = tx.Rollback(ctx)
+			return fmt.Errorf("apply migration %s: %w", entry.Name(), err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO schema_migrations (name) VALUES ($1)`, entry.Name()); err != nil {
+			_ = tx.Rollback(ctx)
+			return err
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
 	"sync"
@@ -31,7 +32,7 @@ type Options struct {
 	Concurrency int
 	Delay       time.Duration
 	UserAgent   string
-	JobID string
+	JobID       string
 }
 
 type Progress struct {
@@ -116,12 +117,20 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 
 	var budgetMu sync.Mutex
 	budgetCond := sync.NewCond(&budgetMu)
-	succeeded, inFlight := 0, 0
+	// Failed fetches don't use up the page budget, but have a budget of their own (also MaxPages), so a site
+	// full of broken links can't keep the crawl requesting forever.
+	succeeded, failures, inFlight := 0, 0, 0
 	claim := func() bool {
 		budgetMu.Lock()
 		defer budgetMu.Unlock()
-		for succeeded+inFlight >= opts.MaxPages {
-			if inFlight == 0 || ctx.Err() != nil {
+		for {
+			if failures >= opts.MaxPages || ctx.Err() != nil {
+				return false
+			}
+			if succeeded+inFlight < opts.MaxPages {
+				break
+			}
+			if inFlight == 0 {
 				return false
 			}
 			budgetCond.Wait()
@@ -134,6 +143,8 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 		inFlight--
 		if ok {
 			succeeded++
+		} else {
+			failures++
 		}
 		budgetMu.Unlock()
 		budgetCond.Broadcast()
@@ -195,12 +206,18 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 							_ = store.AddFailure(ctx, opts.JobID, item.URL, statusCode, message)
 						}
 					}
+					// database errors are logged; what users see (failures, last error) only says what went wrong
+					storeFailed := func(err error) {
+						log.Printf("job %s: store %s: %v", opts.JobID, item.URL, err)
+						fail(0, "could not save the page")
+					}
 					addToJob := func(pageID int) {
 						if opts.JobID == "" {
 							return
 						}
 						if err := store.AddJobPage(ctx, opts.JobID, pageID, item.Depth); err != nil {
-							mutate(func(p *Progress) { p.LastError = err.Error() })
+							log.Printf("job %s: add page %s: %v", opts.JobID, item.URL, err)
+							mutate(func(p *Progress) { p.LastError = "could not save the page" })
 						}
 					}
 
@@ -225,7 +242,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 						// unchanged since last crawl: keep the stored text and reuse its links
 						links = known.Links
 						if err := store.TouchPage(ctx, known.ID); err != nil {
-							fail(0, err.Error())
+							storeFailed(err)
 							return
 						}
 						addToJob(known.ID)
@@ -233,7 +250,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 					case result.StatusCode == http.StatusOK:
 						parsed, err := parser.Parse(item.URL, result.Body)
 						if err != nil {
-							fail(result.StatusCode, err.Error())
+							fail(result.StatusCode, "could not parse the page")
 							return
 						}
 						links = parsed.Links
@@ -242,7 +259,7 @@ func Run(ctx context.Context, store *storage.Store, opts Options, onUpdate func(
 							pageID, err := store.SavePage(ctx, item.URL, parsed.Title, parsed.Content, parsed.Links,
 								result.Headers.Get("ETag"), result.Headers.Get("Last-Modified"))
 							if err != nil {
-								fail(0, err.Error())
+								storeFailed(err)
 								return
 							}
 							addToJob(pageID)
