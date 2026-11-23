@@ -1,11 +1,12 @@
 // HTTP client for the internal Go crawler.
 import config from '../config/index.js'
 
-async function call(path, options = {}) {
+// Errors carry the crawler's response text: log them, don't show them to users.
+async function call(path, { timeoutMs = 15_000, ...options } = {}) {
     const res = await fetch(config.crawlerUrl + path, {
         ...options,
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${config.crawlerToken}` },
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(timeoutMs),
     })
     if (!res.ok) {
         const err = new Error(`crawler ${res.status}: ${(await res.text()).trim()}`)
@@ -21,4 +22,8 @@ export const cancelCrawl = (jobId) => call(`/api/crawls/${jobId}/cancel`, { meth
 export const getDocuments = (jobId, after, limit) =>
     call(`/api/crawls/${jobId}/documents?after=${after}&limit=${limit}`)
 export const getFailures = (jobId) => call(`/api/crawls/${jobId}/failures`)
-export const getLimits = () => call('/api/limits')
+export const getLimits = () => call('/api/limits', { timeoutMs: 3000 })
+// Cancels the jobs if they still run and deletes the pages and failures they stored.
+export async function deleteJobs(jobIds) {
+    if (jobIds.length) await call('/api/jobs/delete', { method: 'POST', body: JSON.stringify({ ids: jobIds }) })
+}

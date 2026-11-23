@@ -57,8 +57,12 @@ export async function upsertDocument(db, { sourceId, crawlId, url, title, conten
 }
 
 async function syncCrawls() {
+    // A crawl still 'queued' after a minute lost its start request (server restart, timeout): check the crawler.
     const { rows } = await pool.query(
-        `SELECT * FROM crawls WHERE status IN ('crawling', 'pulling', 'indexing') ORDER BY id`,
+        `SELECT * FROM crawls
+         WHERE status IN ('crawling', 'pulling', 'indexing')
+            OR (status = 'queued' AND created_at < now() - interval '1 minute')
+         ORDER BY id`,
     )
     for (const crawl of rows) {
         try {
@@ -69,9 +73,9 @@ async function syncCrawls() {
     }
 }
 
-// Moves a crawl forward as far as it can go in one pass: crawling -> pulling -> indexing -> completed.
+// Moves a crawl forward as far as it can go in one pass: (queued ->) crawling -> pulling -> indexing -> completed.
 async function advanceCrawl(crawl) {
-    if (crawl.status === 'crawling') {
+    if (crawl.status === 'queued' || crawl.status === 'crawling') {
         let job
         try {
             job = await crawler.getCrawl(crawl.crawler_job_id)
@@ -79,9 +83,13 @@ async function advanceCrawl(crawl) {
             if (err.crawlerStatus !== 404) throw err
             // the crawler keeps jobs in memory, so a crawler restart forgets them
             await pool.query(
-                `UPDATE crawls SET status = 'failed', error = 'crawler no longer knows this job (was it restarted?)',
-                     completed_at = now(), updated_at = now() WHERE id = $1`,
-                [crawl.id],
+                `UPDATE crawls SET status = 'failed', error = $2, completed_at = now(), updated_at = now() WHERE id = $1`,
+                [
+                    crawl.id,
+                    crawl.status === 'queued'
+                        ? 'the crawl never started; try again'
+                        : 'the crawler restarted and lost this crawl; try again',
+                ],
             )
             return
         }
@@ -104,7 +112,8 @@ async function advanceCrawl(crawl) {
                 p.queued,
                 p.currentUrl || null,
                 p.currentDepth ?? null,
-                p.lastError || null,
+                // the crawler's last error is for the logs; users only see why a crawl failed
+                nextStatus === 'failed' ? p.lastError || 'the crawl failed' : null,
             ],
         )
         if (nextStatus !== 'pulling') return
@@ -214,10 +223,14 @@ async function indexDocument(doc) {
         }
     } catch (err) {
         console.error(`index document ${doc.id}:`, err.message)
+        // the full error can carry the embedding provider's account details: users get a summary
+        const message = err.message.startsWith('embedding API 429')
+            ? 'the embedding service is rate limited; reindex later'
+            : 'could not index this page; reindex later'
         await pool.query(
             `UPDATE documents SET index_status = 'failed', index_error = $2, updated_at = now()
              WHERE id = $1 AND index_status = 'indexing'`,
-            [doc.id, err.message],
+            [doc.id, message],
         )
     }
 }
