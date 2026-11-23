@@ -6,22 +6,17 @@ import * as crawler from '../services/crawlerClient.js'
 const router = Router()
 
 export const DEFAULT_SETTINGS = {
-    // crawl defaults (prefilled in the start-crawl form)
     recursive: true,
     maxDepth: 2,
     maxPages: 50,
     concurrency: 5,
     delayMs: 500,
-    // retrieval
     searchK: 10,
     chatTopK: 8,
 }
 
-// Only retrieval limits are the server's own. Crawl limits belong to the crawler, which clamps
-// every crawl request itself, so here crawl numbers just have to be non-negative numbers.
 const RETRIEVAL_LIMITS = { searchK: [1, 50], chatTopK: [1, 20] }
 
-// Merges known keys from input over base; unknown keys are dropped.
 export function normalizeSettings(input, base = DEFAULT_SETTINGS) {
     const out = { ...DEFAULT_SETTINGS, ...base }
     for (const key of Object.keys(DEFAULT_SETTINGS)) {
@@ -44,13 +39,13 @@ export async function getUserSettings(userId) {
     return normalizeSettings(rows[0]?.settings)
 }
 
-// The crawler's limits, shown as ranges in the forms. Cached because they only change when the
-// crawler is redeployed, and a sleeping free-tier crawler shouldn't slow the settings page down.
+// The crawler's limits, shown as ranges in the forms. Cached because they only change on crawler redeployments.
+// A failed lookup is remembered for a minute too, so an unreachable crawler doesn't stall every settings request.
 let crawlLimits = null
-let crawlLimitsAt = 0
+let nextCheckAt = 0
 
 async function getCrawlLimits() {
-    if (crawlLimits && Date.now() - crawlLimitsAt < 10 * 60_000) return crawlLimits
+    if (Date.now() < nextCheckAt) return crawlLimits ?? {}
     try {
         const l = await crawler.getLimits()
         crawlLimits = {
@@ -59,9 +54,11 @@ async function getCrawlLimits() {
             concurrency: { min: 1, max: l.concurrency },
             delayMs: { min: l.minDelayMs, max: l.maxDelayMs },
         }
-        crawlLimitsAt = Date.now()
+        nextCheckAt = Date.now() + 10 * 60_000
         return crawlLimits
-    } catch {
+    } catch (err) {
+        console.error('crawler limits:', err.message)
+        nextCheckAt = Date.now() + 60_000
         return crawlLimits ?? {} // crawler unreachable: forms just show no range
     }
 }

@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { pool } from '../db/pool.js'
 import { HttpError } from '../middleware/errors.js'
+import * as crawler from '../services/crawlerClient.js'
 
 const router = Router()
 
@@ -139,8 +140,13 @@ router.patch('/:id', async (req, res) => {
 
 router.delete('/:id', async (req, res) => {
     const source = await getOwnedSource(req.params.id, req.user.id)
+    const { rows: jobs } = await pool.query(
+        'SELECT crawler_job_id FROM crawls WHERE source_id = $1 AND crawler_job_id IS NOT NULL',
+        [source.id],
+    )
     await pool.query('DELETE FROM sources WHERE id = $1', [source.id]) // cascades to crawls, documents, chunks
     res.status(204).end()
+    crawler.deleteJobs(jobs.map((j) => j.crawler_job_id)).catch((err) => console.error('delete crawler jobs:', err.message))
 })
 
 // Requeue documents whose indexing failed (e.g. the embedding API was down).
