@@ -110,7 +110,9 @@ function Account({ user, onAccountDeleted }) {
         e.preventDefault()
         if (next !== confirm) return setPwStatus({ ok: false, text: "New passwords don't match" })
         try {
-            await api('/api/auth/password', { method: 'PUT', body: { currentPassword: current, newPassword: next } })
+            // other sessions are signed out; this one continues with the new token
+            const { token } = await api('/api/auth/password', { method: 'PUT', body: { currentPassword: current, newPassword: next } })
+            localStorage.setItem('token', token)
             setPwStatus({ ok: true, text: 'Password changed' })
             setCurrent('')
             setNext('')

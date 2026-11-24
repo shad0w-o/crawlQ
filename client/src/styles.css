@@ -421,6 +421,12 @@ button:focus-visible {
 }
 
 /* workspace counts */
+.readonly-badge {
+    margin-left: auto;
+    border: 0;
+    cursor: pointer;
+}
+
 .topbar-stat + .topbar-stat::before {
     content: '·';
     margin-right: 10px;

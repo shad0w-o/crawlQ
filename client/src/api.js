@@ -11,12 +11,15 @@ async function request(path, method, body) {
         body: body === undefined ? undefined : JSON.stringify(body),
     })
     // an expired or invalid session: App listens for this and shows the login screen
-    if (res.status === 401 && token) {
+    // (a wrong password on the demo unlock is a 401 from login too, but not a dead session)
+    if (res.status === 401 && token && path !== '/api/auth/login') {
         localStorage.removeItem('token')
         window.dispatchEvent(new Event('logout'))
     }
     if (!res.ok) {
         const data = await res.json().catch(() => ({}))
+        // a change attempted in the read-only demo: App asks for the demo password
+        if (data.code === 'read_only') window.dispatchEvent(new Event('readonly'))
         throw new Error(data.error || `Request failed (${res.status})`)
     }
     return res

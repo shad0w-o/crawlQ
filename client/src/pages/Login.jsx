@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { api } from '../api.js'
 import CrawlArt from '../components/CrawlArt.jsx'
 
-export default function Login({ onLogin }) {
-    const [mode, setMode] = useState('login')
+export default function Login({ onLogin, initialMode = 'login' }) {
+    const [mode, setMode] = useState(initialMode)
     const [username, setUsername] = useState('')
     const [password, setPassword] = useState('')
     const [error, setError] = useState('')

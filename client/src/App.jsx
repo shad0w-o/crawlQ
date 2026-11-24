@@ -1,6 +1,7 @@
-import { Globe, LogOut, MessageSquare, Search as SearchIcon, Settings as SettingsIcon } from 'lucide-react'
+import { Globe, Lock, LogOut, MessageSquare, Search as SearchIcon, Settings as SettingsIcon } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api.js'
+import DemoUnlock from './components/DemoUnlock.jsx'
 import Chat from './pages/Chat.jsx'
 import Login from './pages/Login.jsx'
 import Search from './pages/Search.jsx'
@@ -25,6 +26,8 @@ export default function App() {
     const [tab, setTab] = useState(readTab)
     const [sources, setSources] = useState([])
     const [settings, setSettings] = useState(null)
+    const [unlockOpen, setUnlockOpen] = useState(false)
+    const [loginMode, setLoginMode] = useState('login')
 
     useEffect(() => {
         if (!localStorage.getItem('token')) return
@@ -37,11 +40,14 @@ export default function App() {
     useEffect(() => {
         const onLogout = () => setUser(null)
         const onHash = () => setTab(readTab())
+        const onReadOnly = () => setUnlockOpen(true)
         window.addEventListener('logout', onLogout)
         window.addEventListener('hashchange', onHash)
+        window.addEventListener('readonly', onReadOnly)
         return () => {
             window.removeEventListener('logout', onLogout)
             window.removeEventListener('hashchange', onHash)
+            window.removeEventListener('readonly', onReadOnly)
         }
     }, [])
 
@@ -52,17 +58,17 @@ export default function App() {
     // while a crawl runs anywhere, keep the counts in the top bar fresh
     const anyCrawling = sources.some((s) => s.crawling)
     useEffect(() => {
-        if (!anyCrawling) return
-        const timer = setInterval(() => reloadSources().catch(() => {}), 5000)
+        if (!anyCrawling || tab === 'sources') return
+        const timer = setInterval(() => reloadSources().catch(() => { }), 5000)
         return () => clearInterval(timer)
-    }, [anyCrawling, reloadSources])
+    }, [anyCrawling, reloadSources, tab])
 
     useEffect(() => {
         if (!user) return
-        reloadSources().catch(() => {})
+        reloadSources().catch(() => { })
         api('/api/settings')
             .then(setSettings)
-            .catch(() => {})
+            .catch(() => { })
     }, [user, reloadSources])
 
     function logout() {
@@ -70,15 +76,19 @@ export default function App() {
         setUser(null)
         setSources([])
         setSettings(null)
+        setUnlockOpen(false)
     }
 
     if (checking) return null
     if (!user) {
         return (
             <Login
+                key={loginMode}
+                initialMode={loginMode}
                 onLogin={(data) => {
                     localStorage.setItem('token', data.token)
                     setUser(data.user)
+                    setLoginMode('login')
                 }}
             />
         )
@@ -127,12 +137,17 @@ export default function App() {
                             {crawling.length === 1 ? `crawling ${crawling[0].name}` : `${crawling.length} crawls running`}
                         </span>
                     )}
+                    {user.readOnly && (
+                        <button className="badge readonly-badge" onClick={() => setUnlockOpen(true)} title="Unlock the demo">
+                            <Lock size={13} /> Read-only demo
+                        </button>
+                    )}
                 </header>
                 {/* All four tabs stay mounted, stacked, and cross-fade on switch: nothing remounts or replays its
                     entrance animation, and a chat or a running crawl survives switching tabs. */}
                 <div className="panes">
                     <div className={`content ${tab === 'sources' ? 'active' : ''}`} inert={tab !== 'sources'}>
-                        <Sources sources={sources} reloadSources={reloadSources} settings={settings} />
+                        <Sources sources={sources} reloadSources={reloadSources} settings={settings} active={tab === 'sources'} />
                     </div>
                     <div className={`content ${tab === 'chat' ? 'active' : ''}`} inert={tab !== 'chat'}>
                         <Chat sources={sources} />
@@ -145,6 +160,21 @@ export default function App() {
                     </div>
                 </div>
             </main>
+
+            <DemoUnlock
+                open={unlockOpen}
+                username={user.username}
+                onClose={() => setUnlockOpen(false)}
+                onUnlocked={(data) => {
+                    localStorage.setItem('token', data.token)
+                    setUser(data.user)
+                    setUnlockOpen(false)
+                }}
+                onCreateAccount={() => {
+                    setLoginMode('register')
+                    logout()
+                }}
+            />
         </div>
     )
 }
