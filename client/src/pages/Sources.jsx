@@ -30,7 +30,7 @@ const parseUrls = (text) =>
         .map((u) => u.trim())
         .filter(Boolean)
 
-export default function Sources({ sources, reloadSources, settings }) {
+export default function Sources({ sources, reloadSources, settings, active }) {
     const [selectedId, setSelectedId] = useState(null)
     const [creating, setCreating] = useState(false)
     const showCreate = usePresence(creating, 440)
@@ -48,6 +48,7 @@ export default function Sources({ sources, reloadSources, settings }) {
         return (
             <SourceDetail
                 id={selectedId}
+                active={active}
                 settings={settings}
                 reloadSources={reloadSources}
                 onBack={() => setSelectedId(null)}
@@ -172,7 +173,7 @@ export default function Sources({ sources, reloadSources, settings }) {
     )
 }
 
-function SourceDetail({ id, settings, reloadSources, onBack }) {
+function SourceDetail({ id, active, settings, reloadSources, onBack }) {
     const [data, setData] = useState(null) // { source, crawls, documents }: the whole page, from one request
     const [error, setError] = useState('')
 
@@ -188,11 +189,22 @@ function SourceDetail({ id, settings, reloadSources, onBack }) {
 
     const latestCrawl = data?.crawls[0] ?? null
     const activeId = latestCrawl && ACTIVE.includes(latestCrawl.status) ? latestCrawl.id : null
+    // While the crawl runs, poll only its progress; once it ends, reload the whole page (documents included) once.
     useEffect(() => {
-        if (!activeId) return
-        const timer = setInterval(load, POLL_MS)
+        if (!active || !activeId) return
+        const timer = setInterval(async () => {
+            try {
+                const { crawl } = await api(`/api/crawls/${activeId}`)
+                if (ACTIVE.includes(crawl.status)) {
+                    setData((d) => ({ ...d, crawls: d.crawls.map((c) => (c.id === crawl.id ? crawl : c)) }))
+                } else {
+                    await load()
+                    reloadSources().catch(() => {})
+                }
+            } catch {}
+        }, POLL_MS)
         return () => clearInterval(timer)
-    }, [activeId, load])
+    }, [active, activeId, load, reloadSources])
 
     const source = data?.source
     const crawls = data?.crawls ?? []
@@ -246,7 +258,7 @@ function SourceDetail({ id, settings, reloadSources, onBack }) {
                         disabled={source.urls.length === 0}
                         onStarted={() => {
                             load()
-                            reloadSources() 
+                            reloadSources()
                         }}
                     />
                 )}
@@ -548,7 +560,7 @@ function StartCrawl({ sourceId, settings, disabled, onStarted }) {
                 </label>
                 <div className="grid-3">
                     {number('maxDepth', 'Max depth', 'Link hops from the seeds. 0 = seeds only')}
-                    {number('maxPages', 'Max pages', 'Stops after this many pages are fetched; failed ones don’t count')}
+                    {number('maxPages', 'Max pages', 'Stops after this many pages are fetched. Failed ones don’t count, but the crawl also stops after this many failures')}
                     {number('concurrency', 'Concurrency', 'Workers fetching pages in parallel')}
                     {number('delayMs', 'Delay per host (ms)', 'Minimum pause between requests to the same host, to avoid overloading it')}
                 </div>
