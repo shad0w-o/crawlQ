@@ -26,14 +26,9 @@
     --shadow-pop: 0 10px 30px -6px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--border);
     --radius: 4px;
     --radius-sm: 3px;
-    /* ease-in-out: starts and ends gently, so motion glides instead of snapping */
     --ease: cubic-bezier(0.4, 0, 0.2, 1);
-    /* one font everywhere: Geist Mono for text, the dot-matrix face only for the login headline */
     --font: 'Geist Mono', ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, Consolas, monospace;
-    /* dot-matrix display face, for the odd accent word only */
     --pixel: 'Doto', 'Geist Mono', monospace;
-    /* a plain sans for prose: explanations under titles and fields, search results and chat messages.
-       Mono stays for labels, UI text and code. */
     --note: 'Geist', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
 }
 
@@ -1859,7 +1854,6 @@ tr.clickable:hover td {
     font-size: 15px;
 }
 
-/* the submit button on the left, "Try the demo" on the right, the sign in / sign up switch underneath */
 .auth-actions {
     display: flex;
     align-items: center;
@@ -1900,6 +1894,197 @@ tr.clickable:hover td {
 
 .auth-link:hover {
     text-decoration-color: currentColor;
+}
+
+/* ---------- how it works ---------- */
+
+.how {
+    --how-blue: #60a5fa;
+    --how-cyan: #22d3ee;
+    --how-violet: #a78bfa;
+    --how-amber: #fbbf24;
+    --how-green: #4ade80;
+    --how-pink: #f472b6;
+}
+
+.how-section {
+    border-top: 2px solid var(--c);
+}
+
+.how-section h2 {
+    font-size: 18px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.how-n {
+    display: inline-grid;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--c) 18%, transparent);
+    color: var(--c);
+    font: 600 13px var(--font);
+}
+
+.how-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.how-body > p {
+    margin: 0;
+    max-width: 760px;
+    color: var(--text-2);
+    font: 16px/1.7 var(--note);
+}
+
+.how-body strong {
+    color: var(--text);
+    font-weight: 600;
+}
+
+.how-body .how-key {
+    color: var(--c);
+}
+
+.how-body > .how-pipe {
+    color: var(--muted);
+    font: 14px var(--font);
+}
+
+.how-pipe span {
+    color: var(--c);
+    font-weight: 600;
+}
+
+.diagram-scroll {
+    overflow-x: auto;
+    margin-bottom: 20px;
+    padding-bottom: 4px;
+}
+
+.diagram {
+    display: block;
+    width: 100%;
+    min-width: 720px;
+    height: auto;
+}
+
+.diagram-box {
+    fill: color-mix(in srgb, var(--c) 9%, var(--surface-2));
+    stroke: color-mix(in srgb, var(--c) 55%, transparent);
+}
+
+.diagram-title {
+    fill: var(--c);
+    font: 600 15px var(--font);
+}
+
+.diagram-sub {
+    fill: var(--muted);
+    font: 12.5px var(--font);
+}
+
+.diagram-label {
+    fill: color-mix(in srgb, var(--text-2) 80%, var(--muted));
+    font: 13px var(--font);
+}
+
+.diagram-link {
+    stroke: color-mix(in srgb, var(--muted) 55%, var(--border-strong));
+    stroke-width: 1.5;
+}
+
+.diagram-head {
+    fill: var(--muted);
+}
+
+.how-arrow,
+.flow-step + .flow-step::before {
+    display: inline-block;
+    width: 18px;
+    height: 10px;
+    background: var(--muted);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 10'%3E%3Cpath d='M0 5H13' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M18 5C14 4.2 10 2.2 7 0C8.6 3 8.6 7 7 10C10 7.8 14 5.8 18 5Z'/%3E%3C/svg%3E") center / contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 10'%3E%3Cpath d='M0 5H13' stroke='black' stroke-width='1.5'/%3E%3Cpath d='M18 5C14 4.2 10 2.2 7 0C8.6 3 8.6 7 7 10C10 7.8 14 5.8 18 5Z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+.how-arrow {
+    margin: 0 4px;
+    vertical-align: 0.05em;
+}
+
+/* the parts, as two-line notes with a colored rule */
+.how-parts {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: 14px 32px;
+    margin: 6px 0 0;
+}
+
+.how-parts > div {
+    padding-left: 14px;
+    border-left: 2px solid var(--c);
+}
+
+.how-parts dt {
+    color: var(--c);
+    font: 600 15px var(--font);
+}
+
+.how-parts dd {
+    margin: 2px 0 0;
+    color: var(--text-2);
+    font: 15px/1.65 var(--note);
+}
+
+/* crawl states left to right, joined by arrows */
+.flow {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 28px;
+    margin: 0 0 6px;
+    padding: 0;
+    list-style: none;
+}
+
+.flow-step {
+    position: relative;
+    padding: 14px 16px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--surface-2);
+}
+
+.flow-step + .flow-step::before {
+    content: '';
+    position: absolute;
+    left: -23px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: var(--muted);
+}
+
+.flow-tag {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font: 500 13px var(--font);
+}
+
+.flow-step h3 {
+    font-size: 15.5px;
+}
+
+.flow-step p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    font: 14.5px/1.6 var(--note);
 }
 
 /* ---------- demo ---------- */
@@ -1981,6 +2166,16 @@ tr.clickable:hover td {
     .page-header,
     .card-header {
         flex-wrap: wrap;
+    }
+
+    .flow {
+        grid-auto-flow: row;
+    }
+
+    .flow-step + .flow-step::before {
+        left: calc(50% - 9px);
+        top: -17px;
+        transform: rotate(90deg);
     }
 
     .setting,

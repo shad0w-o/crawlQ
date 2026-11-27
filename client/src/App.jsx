@@ -1,8 +1,9 @@
-import { Globe, Lock, LogOut, MessageSquare, Search as SearchIcon, Settings as SettingsIcon } from 'lucide-react'
+import { Globe, Lock, LogOut, MessageSquare, Search as SearchIcon, Settings as SettingsIcon, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api.js'
 import DemoUnlock from './components/DemoUnlock.jsx'
 import Chat from './pages/Chat.jsx'
+import HowItWorks from './pages/HowItWorks.jsx'
 import Login from './pages/Login.jsx'
 import Search from './pages/Search.jsx'
 import Settings from './pages/Settings.jsx'
@@ -13,6 +14,7 @@ const TABS = [
     { id: 'chat', label: 'Chat', icon: MessageSquare },
     { id: 'search', label: 'Search', icon: SearchIcon },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
+    { id: 'how', label: 'How it works', icon: Workflow },
 ]
 
 function readTab() {
@@ -143,7 +145,7 @@ export default function App() {
                         </button>
                     )}
                 </header>
-                {/* All four tabs stay mounted, stacked, and cross-fade on switch: nothing remounts or replays its
+                {/* All tabs stay mounted, stacked, and cross-fade on switch: nothing remounts or replays its
                     entrance animation, and a chat or a running crawl survives switching tabs. */}
                 <div className="panes">
                     <div className={`content ${tab === 'sources' ? 'active' : ''}`} inert={tab !== 'sources'}>
@@ -157,6 +159,9 @@ export default function App() {
                     </div>
                     <div className={`content ${tab === 'settings' ? 'active' : ''}`} inert={tab !== 'settings'}>
                         <Settings user={user} settings={settings} setSettings={setSettings} onAccountDeleted={logout} />
+                    </div>
+                    <div className={`content ${tab === 'how' ? 'active' : ''}`} inert={tab !== 'how'}>
+                        <HowItWorks />
                     </div>
                 </div>
             </main>
