@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { HttpError } from '../middleware/errors.js'
-import { rateLimit, userAndIP } from '../middleware/rateLimit.js'
+import { rateLimit, byUser } from '../middleware/rateLimit.js'
 import { embedQuery } from '../services/embedder.js'
 import { search } from '../services/retriever.js'
 import { getUserSettings, normalizeSettings } from './settings.js'
@@ -8,7 +8,7 @@ import { getOwnedSourceIds } from './sources.js'
 
 const router = Router()
 
-router.post('/search', rateLimit({ name: 'search', windowMs: 60_000, limit: 60, key: userAndIP }), async (req, res) => {
+router.post('/search', rateLimit({ name: 'search', windowMs: 60_000, limit: 60, key: byUser }), async (req, res) => {
     const query = String(req.body?.query || '').trim()
     if (!query) throw new HttpError(400, 'query is required')
     if (query.length > 2000) throw new HttpError(400, 'query is too long')

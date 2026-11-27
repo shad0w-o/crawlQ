@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { pool } from '../db/pool.js'
 import { HttpError } from '../middleware/errors.js'
-import { rateLimit, userAndIP } from '../middleware/rateLimit.js'
+import { rateLimit, byUser } from '../middleware/rateLimit.js'
 import { embedQuery } from '../services/embedder.js'
 import { streamAnswer } from '../services/llm.js'
 import { search } from '../services/retriever.js'
@@ -56,7 +56,7 @@ router.delete('/chats/:id', async (req, res) => {
     res.status(204).end()
 })
 
-router.post('/chat', rateLimit({ name: 'chat', windowMs: 5 * 60_000, limit: 20, key: userAndIP }), async (req, res) => {
+router.post('/chat', rateLimit({ name: 'chat', windowMs: 5 * 60_000, limit: 20, key: byUser }), async (req, res) => {
     const message = String(req.body?.message || '').trim()
     if (!message) throw new HttpError(400, 'message is required')
     if (message.length > 4000) throw new HttpError(400, 'message is too long')

@@ -22,4 +22,5 @@ export function rateLimit({ name, windowMs, limit, key = (req) => ipKeyGenerator
     })
 }
 
-export const userAndIP = (req) => `${req.user.id}:${ipKeyGenerator(req.ip)}`
+// signed-in routes count per account, so switching networks doesn't reset a user's limits
+export const byUser = (req) => `user:${req.user.id}`
