@@ -2,10 +2,10 @@ import { Router } from 'express'
 import { pool } from '../db/pool.js'
 import { HttpError } from '../middleware/errors.js'
 import * as crawler from '../services/crawlerClient.js'
+import { wakeIndexer } from '../services/ingest.js'
 
 const router = Router()
 
-// Loads a source owned by the user, 404 otherwise (also for other users' sources, so ids don't leak).
 export async function getOwnedSource(id, userId) {
     const sourceId = Number(id)
     if (!Number.isInteger(sourceId)) throw new HttpError(404, 'source not found')
@@ -14,7 +14,6 @@ export async function getOwnedSource(id, userId) {
     return rows[0]
 }
 
-// Validates a list of source ids from a request body and checks they all belong to the user.
 export async function getOwnedSourceIds(ids, userId) {
     const sourceIds = [...new Set((Array.isArray(ids) ? ids : []).map(Number))]
     if (sourceIds.some((id) => !Number.isInteger(id))) throw new HttpError(400, 'invalid source id')
@@ -83,8 +82,6 @@ router.get('/', async (req, res) => {
     res.json({ sources: rows })
 })
 
-// Everything the source page shows, in one response: the source and its seed URLs, the crawl history with the
-// latest crawl's indexing counts, and the documents. The page polls this while a crawl runs.
 router.get('/:id', async (req, res) => {
     const source = await getOwnedSource(req.params.id, req.user.id)
     const [urls, crawls, documents] = await Promise.all([
@@ -157,6 +154,7 @@ router.post('/:id/reindex', async (req, res) => {
          WHERE source_id = $1 AND index_status = 'failed'`,
         [source.id],
     )
+    if (rowCount > 0) wakeIndexer()
     res.json({ requeued: rowCount })
 })
 

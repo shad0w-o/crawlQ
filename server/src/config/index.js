@@ -43,8 +43,7 @@ export default {
             return { provider: provider.trim(), model: model.join(':').trim() }
         }),
 
-    // Documents indexed at once. The main knob for embedding rate limits and DB load.
     indexConcurrency: Number(env.INDEX_CONCURRENCY || 3),
-    crawlPollMs: Number(env.CRAWL_POLL_MS || 3000),
-    indexPollMs: Number(env.INDEX_POLL_MS || 2000),
+    crawlPollMs: Number(env.CRAWL_POLL_MS || 4000),
+    indexPollMs: Number(env.INDEX_POLL_MS || 3000),
 }

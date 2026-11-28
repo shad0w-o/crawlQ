@@ -2,8 +2,9 @@ import crypto from 'node:crypto'
 import { Router } from 'express'
 import { pool } from '../db/pool.js'
 import { HttpError } from '../middleware/errors.js'
-import { rateLimit, userAndIP } from '../middleware/rateLimit.js'
+import { rateLimit, byUser } from '../middleware/rateLimit.js'
 import * as crawler from '../services/crawlerClient.js'
+import { wakeCrawlSync } from '../services/ingest.js'
 import { getUserSettings, normalizeSettings } from './settings.js'
 import { getOwnedSource } from './sources.js'
 
@@ -22,15 +23,13 @@ async function getOwnedCrawl(id, userId) {
     return rows[0]
 }
 
-router.post('/sources/:id/crawls', rateLimit({ name: 'crawl', windowMs: 60 * 60_000, limit: 10, key: userAndIP }), async (req, res) => {
+router.post('/sources/:id/crawls', rateLimit({ name: 'crawl', windowMs: 60 * 60_000, limit: 10, key: byUser }), async (req, res) => {
     const source = await getOwnedSource(req.params.id, req.user.id)
     const { rows: urls } = await pool.query('SELECT url FROM source_urls WHERE source_id = $1', [source.id])
     if (urls.length === 0) throw new HttpError(400, 'source has no URLs to crawl')
 
     const opts = normalizeSettings(req.body, await getUserSettings(req.user.id))
 
-    // The job id is chosen here and saved before the crawler is asked, so a crawl whose start timed out (or whose
-    // server died mid-request) can still be found on the crawler: cancelled below, or picked up by syncCrawls.
     const jobId = crypto.randomBytes(16).toString('hex')
 
     // only one active crawl per source at a time
@@ -67,6 +66,7 @@ router.post('/sources/:id/crawls', rateLimit({ name: 'crawl', windowMs: 60 * 60_
             `UPDATE crawls SET status = 'crawling', updated_at = now() WHERE id = $1 AND status = 'queued' RETURNING *`,
             [crawl.id],
         )
+        wakeCrawlSync()
         res.status(202).json({ crawl: updated[0] ?? crawl })
     } catch (err) {
         console.error(`crawl ${crawl.id}: could not start:`, err.message)
@@ -81,16 +81,17 @@ router.post('/sources/:id/crawls', rateLimit({ name: 'crawl', windowMs: 60 * 60_
     }
 })
 
-// One crawl with its indexing counts: what the source page polls while the crawl runs.
+// One crawl with its indexing counts, plus each of its documents' status (ids only, no text): what the source
+// page polls while the crawl runs, to keep its counts and document list live.
 router.get('/crawls/:id', async (req, res) => {
     const crawl = await getOwnedCrawl(req.params.id, req.user.id)
-    const { rows } = await pool.query(
-        'SELECT index_status, count(*)::int AS n FROM documents WHERE crawl_id = $1 GROUP BY index_status',
+    const { rows: statuses } = await pool.query(
+        'SELECT id, index_status, index_error FROM documents WHERE crawl_id = $1',
         [crawl.id],
     )
     crawl.indexing = { pending: 0, indexing: 0, indexed: 0, failed: 0 }
-    for (const r of rows) crawl.indexing[r.index_status] = r.n
-    res.json({ crawl })
+    for (const d of statuses) crawl.indexing[d.index_status]++
+    res.json({ crawl, statuses })
 })
 
 router.get('/crawls/:id/failures', async (req, res) => {

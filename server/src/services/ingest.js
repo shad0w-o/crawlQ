@@ -1,8 +1,11 @@
 // Background work that runs inside the server process, outside any request:
-//  1. syncCrawls: follows active crawls on the crawler, then pulls their pages into `documents` (as pending).
-//  2. indexPending: chunks + embeds pending documents a few at a time and writes `chunks`.
-// Both are slow mostly because they wait on HTTP and Postgres, so queries from other users
-// keep being served while they run. INDEX_CONCURRENCY is the knob if they start competing.
+
+/*
+Neither polls while there's nothing to do. 
+each runs only while it has work and stops after a pass that finds none.
+Whatever creates work wakes them: starting a crawl, pulled pages, reindex failed, and server start. 
+*/
+
 import crypto from 'node:crypto'
 import config from '../config/index.js'
 import { pool } from '../db/pool.js'
@@ -13,23 +16,35 @@ import { embedDocuments } from './embedder.js'
 const PULL_BATCH = 50
 
 export async function startBackgroundJobs() {
-    // A crash mid-index leaves rows stuck in 'indexing'. Assumes a single server instance.
+    // A crash mid-index leaves rows stuck in 'indexing'.
     await pool.query(`UPDATE documents SET index_status = 'pending' WHERE index_status = 'indexing'`)
-    loop(syncCrawls, config.crawlPollMs)
-    loop(indexPending, config.indexPollMs)
+    // pick up whatever was in progress when the server last stopped
+    wakeCrawlSync()
+    wakeIndexer()
 }
 
-// setTimeout chain rather than setInterval so a slow run never overlaps the next one
 function loop(fn, ms) {
+    let running = false
+    let again = false
     const tick = async () => {
+        again = false
+        let more = true // after an error, keep retrying
         try {
-            await fn()
+            more = await fn()
         } catch (err) {
             console.error(`${fn.name} failed:`, err.message)
         }
-        setTimeout(tick, ms)
+        if (more || again) setTimeout(tick, ms)
+        else running = false
     }
-    tick()
+    return function wake() {
+        if (running) {
+            again = true
+            return
+        }
+        running = true
+        tick()
+    }
 }
 
 // Inserts or updates a document. If a re-crawl returns identical content for an already
@@ -56,24 +71,26 @@ export async function upsertDocument(db, { sourceId, crawlId, url, title, conten
     return rows[0]
 }
 
+// Returns whether any crawl is still active, i.e. whether to keep polling.
 async function syncCrawls() {
-    // A crawl still 'queued' after a minute lost its start request (server restart, timeout): check the crawler.
     const { rows } = await pool.query(
-        `SELECT * FROM crawls
-         WHERE status IN ('crawling', 'pulling', 'indexing')
-            OR (status = 'queued' AND created_at < now() - interval '1 minute')
+        `SELECT *, created_at < now() - interval '1 minute' AS stale FROM crawls
+         WHERE status IN ('queued', 'crawling', 'pulling', 'indexing')
          ORDER BY id`,
     )
     for (const crawl of rows) {
+        // A crawl still 'queued' after a minute lost its start request (server restart, timeout): check the
+        // crawler. A fresh one is still being started by its request.
+        if (crawl.status === 'queued' && !crawl.stale) continue
         try {
             await advanceCrawl(crawl)
         } catch (err) {
             console.error(`crawl ${crawl.id} (${crawl.status}):`, err.message)
         }
     }
+    return rows.length > 0
 }
 
-// Moves a crawl forward as far as it can go in one pass: (queued ->) crawling -> pulling -> indexing -> completed.
 async function advanceCrawl(crawl) {
     if (crawl.status === 'queued' || crawl.status === 'crawling') {
         let job
@@ -112,8 +129,12 @@ async function advanceCrawl(crawl) {
                 p.queued,
                 p.currentUrl || null,
                 p.currentDepth ?? null,
-                // the crawler's last error is for the logs; users only see why a crawl failed
-                nextStatus === 'failed' ? p.lastError || 'the crawl failed' : null,
+                // the crawler's last error is for the logs; users see why a crawl failed, or that it was stopped
+                nextStatus === 'failed'
+                    ? p.lastError || 'the crawl failed'
+                    : p.status === 'cancelled'
+                      ? 'stopped early; the pages fetched so far were kept'
+                      : null,
             ],
         )
         if (nextStatus !== 'pulling') return
@@ -153,9 +174,11 @@ async function advanceCrawl(crawl) {
                 client.release()
             }
             after = nextAfter
+            wakeIndexer()
         }
         await pool.query(`UPDATE crawls SET status = 'indexing', updated_at = now() WHERE id = $1`, [crawl.id])
         crawl.status = 'indexing'
+        wakeIndexer()
     }
 
     if (crawl.status === 'indexing') {
@@ -234,3 +257,6 @@ async function indexDocument(doc) {
         )
     }
 }
+
+export const wakeCrawlSync = loop(syncCrawls, config.crawlPollMs)
+export const wakeIndexer = loop(indexPending, config.indexPollMs)
