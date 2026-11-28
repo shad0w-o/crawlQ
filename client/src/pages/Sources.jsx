@@ -189,22 +189,32 @@ function SourceDetail({ id, active, settings, reloadSources, onBack }) {
 
     const latestCrawl = data?.crawls[0] ?? null
     const activeId = latestCrawl && ACTIVE.includes(latestCrawl.status) ? latestCrawl.id : null
-    // While the crawl runs, poll only its progress; once it ends, reload the whole page (documents included) once.
+    // While the crawl runs, poll only its progress and its documents' statuses, and update the list's badges from
+    // them. The whole page (titles, urls) is reloaded only when the crawl moves to a new stage or new pages appear.
+    const latestStatus = latestCrawl?.status
+    const documentsRef = useRef([])
+    documentsRef.current = data?.documents ?? []
     useEffect(() => {
         if (!active || !activeId) return
         const timer = setInterval(async () => {
             try {
-                const { crawl } = await api(`/api/crawls/${activeId}`)
-                if (ACTIVE.includes(crawl.status)) {
-                    setData((d) => ({ ...d, crawls: d.crawls.map((c) => (c.id === crawl.id ? crawl : c)) }))
+                const { crawl, statuses } = await api(`/api/crawls/${activeId}`)
+                const known = new Set(documentsRef.current.map((d) => d.id))
+                if (crawl.status === latestStatus && statuses.every((s) => known.has(s.id))) {
+                    const byId = new Map(statuses.map((s) => [s.id, s]))
+                    setData((d) => ({
+                        ...d,
+                        crawls: d.crawls.map((c) => (c.id === crawl.id ? crawl : c)),
+                        documents: d.documents.map((doc) => (byId.has(doc.id) ? { ...doc, ...byId.get(doc.id) } : doc)),
+                    }))
                 } else {
                     await load()
-                    reloadSources().catch(() => {})
+                    if (!ACTIVE.includes(crawl.status)) reloadSources().catch(() => {})
                 }
             } catch {}
         }, POLL_MS)
         return () => clearInterval(timer)
-    }, [active, activeId, load, reloadSources])
+    }, [active, activeId, latestStatus, load, reloadSources])
 
     const source = data?.source
     const crawls = data?.crawls ?? []
@@ -326,7 +336,11 @@ function SourceDetail({ id, active, settings, reloadSources, onBack }) {
                         )}
                     </div>
                     {documents.length === 0 ? (
-                        <div className="empty">No documents yet. Run a crawl to fill this source.</div>
+                        <div className="empty">
+                            {activeId
+                                ? 'Pages show up here once the crawler hands them over.'
+                                : 'No documents yet. Run a crawl to fill this source.'}
+                        </div>
                     ) : (
                         <div className="table-wrap">
                             <table>
