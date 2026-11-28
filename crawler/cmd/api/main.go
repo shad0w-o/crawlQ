@@ -54,7 +54,6 @@ func main() {
 	service := crawl.NewService(store)
 
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
 	r.Route("/api", func(api chi.Router) {

@@ -22,7 +22,7 @@ func Load() Config {
 		DatabaseURL: envOr("DATABASE_URL", "postgres://crawler:crawler@localhost:5432/crawler?sslmode=disable"),
 		APIPort:     envOr("PORT", envOr("API_PORT", "8080")),
 		APIToken:    os.Getenv("CRAWLER_API_TOKEN"),
-		UserAgent:   envOr("CRAWLER_USER_AGENT", "CrawlerBot/1.0 (+https://example.com/bot)"),
+		UserAgent:   envOr("CRAWLER_USER_AGENT", "CrawlQ/1.0 (+https://github.com/shad0w-o/crawler)"),
 		MaxPages:    envInt("CRAWLER_MAX_PAGES", 1000),
 		MaxDepth:    envInt("CRAWLER_MAX_DEPTH", 3),
 		Concurrency: envInt("CRAWLER_CONCURRENCY", 10),
