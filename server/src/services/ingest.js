@@ -13,7 +13,7 @@ import * as crawler from './crawlerClient.js'
 import { chunkText } from './chunker.js'
 import { embedDocuments } from './embedder.js'
 
-const PULL_BATCH = 50
+const PULL_BATCH = 20
 
 export async function startBackgroundJobs() {
     // A crash mid-index leaves rows stuck in 'indexing'.

@@ -6,9 +6,12 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/PuerkitoBio/goquery"
 )
+
+const maxContentBytes = 100_000
 
 type Parsed struct {
 	Title   string
@@ -43,8 +46,14 @@ func Parse(baseURL string, body []byte) (*Parsed, error) {
 	}
 	// collapse whitespace
 	content = strings.Join(strings.Fields(content), " ")
-	if len(content) > 20000 {
-		content = content[:20000]
+	// Cap the text at 100,000 bytes, enough for nearly any article while bounding storage and embedding cost.
+	// The cut backs up to the start of a character, so multi-byte text is never split into invalid UTF-8.
+	if len(content) > maxContentBytes {
+		cut := maxContentBytes
+		for cut > 0 && !utf8.RuneStart(content[cut]) {
+			cut--
+		}
+		content = content[:cut]
 	}
 
 	// Extract links

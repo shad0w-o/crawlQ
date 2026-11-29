@@ -95,7 +95,7 @@ function Section({ n, title, color, children }) {
 const CRAWL_STEPS = [
     { tag: 'queued', title: 'Start', text: 'The server saves the crawl with your options and hands it to the crawler.' },
     { tag: 'crawling', title: 'Fetch', text: 'Workers fetch pages in parallel, keep the readable text and follow links up to the depth limit.' },
-    { tag: 'pulling', title: 'Copy', text: 'Finished pages are pulled into the app database, 50 at a time.' },
+    { tag: 'pulling', title: 'Copy', text: 'Finished pages are pulled into the app database, 20 at a time.' },
     { tag: 'indexing', title: 'Index', text: 'New and changed pages are made searchable (next section).' },
     { tag: 'completed', title: 'Done', text: 'Everything is searchable. Pages that failed are listed with the reason.' },
 ]
@@ -153,8 +153,8 @@ export default function HowItWorks() {
                         ))}
                     </ol>
                     <p>
-                        The source page refreshes the progress every <strong>3 seconds</strong>, and the server checks on the crawler every
-                        <strong>4 seconds</strong>. Re-crawls are quick: an unchanged page answers “304 Not Modified” and its
+                        The source page refreshes the progress every <strong>3 seconds</strong>, and the server checks on the crawler
+                        just as often. Re-crawls are quick: an unchanged page answers “304 Not Modified” and its
                         stored text is reused.
                     </p>
                     <p>

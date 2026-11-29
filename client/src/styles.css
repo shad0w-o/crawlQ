@@ -422,6 +422,26 @@ button:focus-visible {
     cursor: pointer;
 }
 
+/* portfolio link, pinned to the right; sits next to the read-only badge when that is shown */
+.topbar-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: auto;
+    color: var(--muted);
+    font: 500 14px var(--font);
+    text-decoration: none;
+    transition: color 0.15s;
+}
+
+.readonly-badge + .topbar-link {
+    margin-left: 6px;
+}
+
+.topbar-link:hover {
+    color: var(--text);
+}
+
 .topbar-stat + .topbar-stat::before {
     content: '·';
     margin-right: 10px;

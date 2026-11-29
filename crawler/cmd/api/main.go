@@ -55,6 +55,7 @@ func main() {
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
+	r.Use(middleware.Compress(5, "application/json"))
 
 	r.Route("/api", func(api chi.Router) {
 		api.Use(requireToken(cfg.APIToken))

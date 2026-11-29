@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 440" width="960" height="440" font-family="'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+<rect width="960" height="440" rx="10" fill="#0b0b0b"/>
+<defs><marker id="a" viewBox="0 0 12 10" refX="12" refY="5" markerWidth="13" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M12 5C8 4.2 4 2.2 1 0C2.6 3 2.6 7 1 10C4 7.8 8 5.8 12 5Z" fill="#858585"/></marker></defs>
+<line x1="460" y1="88" x2="460" y2="190" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="472" y="143" text-anchor="start" fill="#bbbbbb" font-size="13">JSON + streamed answers</text>
+<line x1="360" y1="214" x2="220" y2="186" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="300" y="182" text-anchor="middle" fill="#bbbbbb" font-size="13">embed text</text>
+<line x1="360" y1="246" x2="220" y2="290" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="305" y="302" text-anchor="middle" fill="#bbbbbb" font-size="13">stream answer</text>
+<line x1="560" y1="230" x2="740" y2="230" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="650" y="220" text-anchor="middle" fill="#bbbbbb" font-size="13">start · poll · pull</text>
+<line x1="840" y1="190" x2="840" y2="88" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)"/>
+<text x="828" y="143" text-anchor="end" fill="#bbbbbb" font-size="13">fetch pages</text>
+<line x1="460" y1="270" x2="460" y2="356" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="472" y="317" text-anchor="start" fill="#bbbbbb" font-size="13">sources, chunks, chats</text>
+<line x1="840" y1="270" x2="840" y2="356" stroke="#5e5e5e" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="828" y="317" text-anchor="end" fill="#bbbbbb" font-size="13">pages, failures</text>
+<text x="650" y="250" text-anchor="middle" fill="#bbbbbb" font-size="13">secret token</text>
+<rect x="360" y="24" width="200" height="64" rx="6" fill="#171d25" stroke="#3a608e"/>
+<text x="460" y="52" text-anchor="middle" fill="#60a5fa" font-size="15" font-weight="600">Frontend</text>
+<text x="460" y="71" text-anchor="middle" fill="#858585" font-size="12.5">React · Cloudflare Pages</text>
+<rect x="740" y="24" width="200" height="64" rx="6" fill="#122224" stroke="#187988"/>
+<text x="840" y="52" text-anchor="middle" fill="#22d3ee" font-size="15" font-weight="600">The web</text>
+<text x="840" y="71" text-anchor="middle" fill="#858585" font-size="12.5">sites being crawled</text>
+<rect x="20" y="150" width="200" height="64" rx="6" fill="#25191f" stroke="#8b4469"/>
+<text x="120" y="178" text-anchor="middle" fill="#f472b6" font-size="15" font-weight="600">Gemini</text>
+<text x="120" y="197" text-anchor="middle" fill="#858585" font-size="12.5">embeddings</text>
+<rect x="20" y="262" width="200" height="64" rx="6" fill="#25191f" stroke="#8b4469"/>
+<text x="120" y="290" text-anchor="middle" fill="#f472b6" font-size="15" font-weight="600">Groq / Cohere</text>
+<text x="120" y="309" text-anchor="middle" fill="#858585" font-size="12.5">chat models</text>
+<rect x="360" y="190" width="200" height="80" rx="6" fill="#1e1b25" stroke="#61518e"/>
+<text x="460" y="226" text-anchor="middle" fill="#a78bfa" font-size="15" font-weight="600">API server</text>
+<text x="460" y="245" text-anchor="middle" fill="#858585" font-size="12.5">Node + Express · Heroku</text>
+<rect x="740" y="190" width="200" height="80" rx="6" fill="#252012" stroke="#8f6e19"/>
+<text x="840" y="226" text-anchor="middle" fill="#fbbf24" font-size="15" font-weight="600">Crawler</text>
+<text x="840" y="245" text-anchor="middle" fill="#858585" font-size="12.5">Go · Heroku</text>
+<rect x="335" y="356" width="250" height="64" rx="6" fill="#15231a" stroke="#2e7f4b"/>
+<text x="460" y="384" text-anchor="middle" fill="#4ade80" font-size="15" font-weight="600">App database</text>
+<text x="460" y="403" text-anchor="middle" fill="#858585" font-size="12.5">Postgres + pgvector · Supabase</text>
+<rect x="740" y="356" width="200" height="64" rx="6" fill="#15231a" stroke="#2e7f4b"/>
+<text x="840" y="384" text-anchor="middle" fill="#4ade80" font-size="15" font-weight="600">Crawler database</text>
+<text x="840" y="403" text-anchor="middle" fill="#858585" font-size="12.5">Postgres · Supabase</text>
+</svg>

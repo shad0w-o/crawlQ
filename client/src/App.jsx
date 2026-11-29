@@ -1,4 +1,4 @@
-import { Globe, Lock, LogOut, MessageSquare, Search as SearchIcon, Settings as SettingsIcon, Workflow } from 'lucide-react'
+import { ArrowUpRight, Globe, Lock, LogOut, MessageSquare, Search as SearchIcon, Settings as SettingsIcon, Workflow } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { api } from './api.js'
 import DemoUnlock from './components/DemoUnlock.jsx'
@@ -144,6 +144,9 @@ export default function App() {
                             <Lock size={13} /> Read-only demo
                         </button>
                     )}
+                    <a className="topbar-link" href="https://ankababu.me" target="_blank" rel="noopener">
+                        shad0w_o <ArrowUpRight size={14} />
+                    </a>
                 </header>
                 {/* All tabs stay mounted, stacked, and cross-fade on switch: nothing remounts or replays its
                     entrance animation, and a chat or a running crawl survives switching tabs. */}

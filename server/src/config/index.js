@@ -44,6 +44,6 @@ export default {
         }),
 
     indexConcurrency: Number(env.INDEX_CONCURRENCY || 3),
-    crawlPollMs: Number(env.CRAWL_POLL_MS || 4000),
+    crawlPollMs: Number(env.CRAWL_POLL_MS || 3000),
     indexPollMs: Number(env.INDEX_POLL_MS || 3000),
 }
